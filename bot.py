@@ -2,7 +2,7 @@ import asyncio
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
 from google import genai
-
+client = genai.Client()
 TELEGRAM_BOT_TOKEN = "9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4"
 
 bot = Bot(token="9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4")
