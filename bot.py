@@ -7,7 +7,6 @@ from google.genai import types
 
 # Environment variables से टोकन और API Key लें
 TELEGRAM_TOKEN = os.environ.get("9266176312") 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
 # Google GenAI क्लाइंट इनिशियलाइज़ करें
 client = genai.Client(api_key=GEMINI_API_KEY)
