@@ -30,3 +30,17 @@ async def main():
 
 if __name__== "__main__":
   asyncio.run(main())
+
+client = genai.Client()
+
+@dp.message(Command("image"))
+async def generate_image_handler(message: Message):
+    prompt = message.text.replace("/image", "").strip()
+    response = client.models.generate_content(
+        model='imagen-3.0-generate-002',
+        contents=prompt,
+    )
+    generated_image = response.generated_images[0]
+    image_bytes = generated_image.image.image_bytes
+    photo = FSInputFile(io.BytesIO(image_bytes), filename="image.jpg")
+    await message.answer_photo(photo=photo)
