@@ -9,7 +9,7 @@ from google.genai import types
 TELEGRAM_TOKEN = os.environ.get("9266176312") 
 
 # Google GenAI क्लाइंट इनिशियलाइज़ करें
-client = genai.Client(api_key=GEMINI_API_KEY)
+client = genai.Client
 
 # इमेज रिक्वेस्ट पहचानने वाले कीवर्ड्स
 IMAGE_KEYWORDS = [
