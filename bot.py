@@ -7,7 +7,7 @@ from google.genai import types
 TELEGRAM_TOKEN = ("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-TEXT_MODEL = "gemini-1.5-flash"
+TEXT_MODEL = "gemini-3.5-flash-lite"
 
 if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
     raise ValueError("TELEGRAM_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
