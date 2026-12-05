@@ -1,8 +1,3 @@
-TEXT_MODEL = "gemini-1.5-flash"
-
-और हैंडल मैसेज फंक्शन में यह अपडेट कर लें:
-
-```python
 import os
 from telegram import Update
 from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes
