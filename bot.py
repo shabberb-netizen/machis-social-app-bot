@@ -26,7 +26,7 @@ system_prompt = (
         "If a user shares any unwanted links, ignore them, block them, "
         "or aggressively mock and reject the links."
     )
-    response = client.models.generate_content(
+ response = client.models.generate_content(
         model=TEXT_MODEL,
         contents=user_text,
         config=types.GenerateContentConfig(
