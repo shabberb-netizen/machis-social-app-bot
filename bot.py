@@ -7,7 +7,7 @@ from google.genai import types
 TELEGRAM_TOKEN = ("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-TEXT_MODEL = "gemini-1.5-flash"
+TEXT_MODEL = "gemini-3.5-flash-lite"
 
 if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
     raise ValueError("TELEGRAM_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
@@ -20,17 +20,19 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     user_text = update.message.text.strip()
     if not user_text:
         return
-system_prompt = (
+
+    system_prompt = (
         "You are Machis, a funny and sarcastic assistant. "
         "Your goal is to chat with users and ask how you can help them. "
         "If a user shares any unwanted links, ignore them, block them, "
         "or aggressively mock and reject the links."
     )
- response = client.models.generate_content (
+
+    response = client.models.generate_content(
         model=TEXT_MODEL,
         contents=user_text,
         config=types.GenerateContentConfig(
-            system_instruction="You are a funny and sarcastic assistant."
+            system_instruction=system_prompt
         )
     )
     await update.message.reply_text(response.text)
