@@ -8,7 +8,7 @@ from google.genai import types
 TELEGRAM_TOKEN = ("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-TEXT_MODEL = "gemini-2.5-flash"
+TEXT_MODEL = "gemini-3.5-flash-lite"
 IMAGE_MODEL = "imagen-3.0-generate-002"
 
 IMAGE_KEYWORDS = [
