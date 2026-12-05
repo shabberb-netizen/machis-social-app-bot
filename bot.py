@@ -34,4 +34,3 @@ if __name__ == '__main__':
     application = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     application.add_handler(MessageHandler(None, handle_message))
     application.run_polling()
-```
