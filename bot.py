@@ -24,9 +24,8 @@ system_prompt = (
         "You are Machis, a funny and sarcastic assistant. "
         "Your goal is to chat with users and ask how you can help them. "
         "If a user shares any unwanted links, ignore them, block them, "
-        "or aggressively mock and reject the links."
-    )
-     response = client.models.generate_content(
+        "or aggressively mock and reject the links.")
+    response = client.models.generate_content(
         model=TEXT_MODEL,
         contents=user_text,
         config=types.GenerateContentConfig(
