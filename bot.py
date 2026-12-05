@@ -5,7 +5,7 @@ from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filte
 from google import genai
 from google.genai import types
 
-TELEGRAM_TOKEN = os.getemai("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4").strip()
+TELEGRAM_TOKEN = ("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 TEXT_MODEL = "gemini-2.5-flash"
