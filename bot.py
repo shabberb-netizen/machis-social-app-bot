@@ -9,6 +9,33 @@ from google.genai import types
 TELEGRAM_TOKEN = "9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
+import requests, time
+
+API_KEY = "ysp_your_key_here"
+HEADERS = {"Authorization": f"Bearer {API_KEY}"}
+
+# 1. Submit the job (returns immediately with status "queued")
+r = requests.post(
+    "https://yorespot.com/api/v2/run/qwen_edit",
+    headers=HEADERS,
+    files={"image": open("input.jpg", "rb")},
+    data={"prompt": "your prompt here", "website": "yoursite.com"},
+)
+job = r.json()
+status_url = job["status_url"]
+
+# 2. Poll until the image is ready
+while True:
+    s = requests.get(status_url, headers=HEADERS).json()
+    if s["status"] in ("completed", "failed"):
+        break
+    time.sleep(3)
+
+# 3. Use the result
+if s["status"] == "completed":
+    print("Done:", s["images"])
+else:
+    print("Failed:", s.get("error"))
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 
