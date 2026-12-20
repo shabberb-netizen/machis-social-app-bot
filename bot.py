@@ -13,7 +13,7 @@ from telegram.ext import (
 )
 
 TELEGRAM_TOKEN = (
-    os.getenv(""9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4"")
+    os.getenv("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4")
     or os.getenv("TELEGRAM_BOT_TOKEN")
     or ""
 ).strip()
