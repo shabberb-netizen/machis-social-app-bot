@@ -58,7 +58,6 @@ def is_image_request(text: str) -> bool:
     lowered = text.lower().strip()
     return any(word in lowered for word in IMAGE_KEYWORDS)
 
-
 def try_yorespot_image(prompt: str) -> bytes | None:
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
         return None
@@ -89,7 +88,6 @@ def try_yorespot_image(prompt: str) -> bytes | None:
         print(f"YoReSpot fallback failed: {exc}")
 
     return None
-
 
 def extract_gemini_image_bytes(response) -> bytes | None:
     candidates = getattr(response, "candidates", None) or []
