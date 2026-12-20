@@ -21,8 +21,18 @@ IMAGE_KEYWORDS = [
     "इमेज", "फोटो", "तस्वीर", "चित्र", "बनाओ", "बनाएं", "पोस्टर", "लोगो"
 ]
 
+TELEGRAM_TOKEN = (
+    os.getenv("TELEGRAM_TOKEN")
+    or os.getenv("TELEGRAM_BOT_TOKEN")
+    or ""
+).strip()
+GEMINI_API_KEY = (
+    os.getenv("GEMINI_API_KEY")
+    or os.getenv("GOOGLE_API_KEY")
+    or ""
+).strip()
 if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
-    raise ValueError("TELEGRAM_BOT_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
+   raise ValueError("TELEGRAM_BOT_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
