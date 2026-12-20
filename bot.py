@@ -32,7 +32,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     user_text = update.message.text.strip()
     if not user_text:
         return
- (prompt) -> Gemini generate_content(IMAGE)
+ (prompt) -> Gemini 
+     generate_content(IMAGE)
+
     system_prompt = (
         "You are Machis, a funny and sarcastic assistant. "
         "Your goal is to chat with users and ask how you can help them. "
