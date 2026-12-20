@@ -119,7 +119,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 def main() -> None:
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_handler(from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filters))
     print("Bot is running...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
