@@ -119,7 +119,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 def main() -> None:
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
-    app.add_handler(import ApplicationBuilder, MessageHandler, ContextTypes, filters))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     print("Bot is running...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
