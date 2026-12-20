@@ -1,131 +1,43 @@
 import os
-import io
-import requests
 from telegram import Update
-from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filters
+from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes
 from google import genai
 from google.genai import types
 
-TELEGRAM_TOKEN = os.getenv("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4")
+TELEGRAM_TOKEN = ("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
-YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
-
-TEXT_MODEL = "gemini-3.5-flash lite"
-IMAGE_MODEL = "imagen-3.0-generate-002"
-
-IMAGE_KEYWORDS = [
-    "image", "img", "photo", "pic", "picture", "draw", "generate",
-    "create", "make", "poster", "logo", "wallpaper", "illustration",
-    "इमेज", "फोटो", "तस्वीर", "चित्र", "बनाओ", "बनाएं", "पोस्टर", "लोगो"
-]
+TEXT_MODEL = "gemini-3.5-flash-lite"
 
 if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
     raise ValueError("TELEGRAM_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-
-def is_image_request(text: str) -> bool:
-    lowered = text.lower().strip()
-    return any(word in lowered for word in IMAGE_KEYWORDS)
-
-
-def try_yorespot_image(prompt: str) -> bytes | None:
-    if not YORESPOT_API_KEY or not YORESPOT_API_URL:
-        return None
-
-    try:
-        resp = requests.post(
-            YORESPOT_API_URL,
-            headers={
-                "Authorization": f"Bearer {YORESPOT_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={"prompt": prompt},
-            timeout=30,
-        )
-        resp.raise_for_status()
-
-        content_type = resp.headers.get("Content-Type", "").lower()
-        if "image/" in content_type:
-            return resp.content
-
-        data = resp.json()
-        image_url = data.get("image_url") or data.get("url")
-        if image_url:
-            img_resp = requests.get(image_url, timeout=30)
-            img_resp.raise_for_status()
-            return img_resp.content
-    except Exception as exc:
-        print(f"YoReSpot fallback failed: {exc}")
-
-    return None
-
-
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
-
     user_text = update.message.text.strip()
     if not user_text:
         return
 
-    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+    system_prompt = (
+        "You are Machis, a funny and sarcastic assistant. "
+        "Your goal is to chat with users and ask how you can help them. "
+        "If a user shares any unwanted links, ignore them, block them, "
+        "or aggressively mock and reject the links."
+    )
 
-    try:
-        if is_image_request(user_text):
-            image_bytes = try_yorespot_image(user_text)
-            source_label = "YoReSpot"
+    response = client.models.generate_content(
+        model=TEXT_MODEL,
+        contents=user_text,
+        config=types.GenerateContentConfig(
+            system_instruction=system_prompt
+        )
+    )
+    await update.message.reply_text(response.text)
 
-            if not image_bytes:
-                source_label = "Imagen"
-                response = client.models.generate_images(
-                    model=IMAGE_MODEL,
-                    prompt=user_text,
-                    config=types.GenerateImagesConfig(
-                        number_of_images=1,
-                        output_mime_type="image/jpeg",
-                    ),
-                )
-                generated = response.generated_images if response and response.generated_images else []
-                if generated and generated[0].image and generated[0].image.image_bytes:
-                    image_bytes = generated[0].image.image_bytes
-
-            if not image_bytes:
-                await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
-                return
-
-            image_stream = io.BytesIO(image_bytes)
-            image_stream.name = "generated.jpg"
-            await update.message.reply_photo(photo=image_stream, caption=f"यह रही आपकी इमेज ({source_label})।")
-        else:
-            response = client.models.generate_content(
-                model=TEXT_MODEL,
-                contents=user_text,
-            )
-
-            reply_text = (response.text or "").strip()
-            if not reply_text:
-                reply_text = "कोई जवाब नहीं मिल पाया, कृपया दोबारा पूछें।"
-
-            await update.message.reply_text(reply_text)
-
-    except Exception as exc:
-        err_msg = str(exc)
-        if "503" in err_msg or "UNAVAILABLE" in err_msg.upper():
-            await update.message.reply_text("सर्वर अभी व्यस्त है (UNAVAILABLE)। थोड़ी देर बाद फिर कोशिश करें।")
-        else:
-            await update.message.reply_text(f"एक त्रुटि आई: {err_msg[:300]}")
-
-
-def main() -> None:
-    app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-    print("Bot is running...")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
-
-
-if __name__ == "__main__":
-    main()
+if __name__ == '__main__':
+    application = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
+    application.add_handler(MessageHandler(None, handle_message))
+    application.run_polling()
