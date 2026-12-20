@@ -1,51 +1,19 @@
 import os
+import io
+import requests
 from telegram import Update
 from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filters
 from google import genai
 from google.genai import types
 
-TELEGRAM_TOKEN = ("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4").strip()
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 
-TEXT_MODEL = "gemini-3.5-flash-lite"
-IMAGE_MODEL = "imagen-3.0-generate-002"
-
-if is_image_request(user_text):
-    image_bytes = try_yorespot_image(user_text)
-    source_label = "YoReSpot"
-
-    if not image_bytes:
-        source_label = "Gemini"
-        response = client.models.generate_content(
-            model=IMAGE_MODEL,
-            contents=user_text,
-            config=types.GenerateContentConfig(
-                response_modalities=["IMAGE"],
-            ),
-        )
-
-        candidates = response.candidates if response and response.candidates else []
-        for cand in candidates:
-            content = getattr(cand, "content", None)
-            parts = getattr(content, "parts", None) or []
-            for part in parts:
-                inline_data = getattr(part, "inline_data", None)
-                if inline_data and getattr(inline_data, "data", None):
-                    image_bytes = inline_data.data
-                    break
-            if image_bytes:
-                break
-
-    if not image_bytes:
-        await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
-        return
-
-    image_stream = io.BytesIO(image_bytes)
-    image_stream.name = "generated.jpg"
-    await update.message.reply_photo(photo=image_stream, caption=f"यह रही आपकी इमेज ({source_label})।")
+TEXT_MODEL = "gemini-2.5-flash"
+IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip()
 
 IMAGE_KEYWORDS = [
     "image", "img", "photo", "pic", "picture", "draw", "generate",
@@ -57,6 +25,7 @@ if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
     raise ValueError("TELEGRAM_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
+
 
 def is_image_request(text: str) -> bool:
     lowered = text.lower().strip()
@@ -95,6 +64,19 @@ def try_yorespot_image(prompt: str) -> bytes | None:
     return None
 
 
+def extract_gemini_image_bytes(response) -> bytes | None:
+    candidates = getattr(response, "candidates", None) or []
+    for cand in candidates:
+        content = getattr(cand, "content", None)
+        parts = getattr(content, "parts", None) or []
+        for part in parts:
+            inline_data = getattr(part, "inline_data", None)
+            data = getattr(inline_data, "data", None) if inline_data else None
+            if data:
+                return data
+    return None
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
@@ -111,18 +93,15 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             source_label = "YoReSpot"
 
             if not image_bytes:
-                source_label = "Imagen"
-                response = client.models.generate_images(
+                source_label = "Gemini"
+                response = client.models.generate_content(
                     model=IMAGE_MODEL,
-                    prompt=user_text,
-                    config=types.GenerateImagesConfig(
-                        number_of_images=1,
-                        output_mime_type="image/jpeg",
+                    contents=user_text,
+                    config=types.GenerateContentConfig(
+                        response_modalities=["IMAGE"],
                     ),
                 )
-                generated = response.generated_images if response and response.generated_images else []
-                if generated and generated[0].image and generated[0].image.image_bytes:
-                    image_bytes = generated[0].image.image_bytes
+                image_bytes = extract_gemini_image_bytes(response)
 
             if not image_bytes:
                 await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
@@ -160,30 +139,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message or not update.message.text:
-        return
-    user_text = update.message.text.strip()
-    if not user_text:
-        return
-
-    system_prompt = (
-        "You are Machis, a funny and sarcastic assistant. "
-        "Your goal is to chat with users and ask how you can help them. "
-        "If a user shares any unwanted links, ignore them, block them, "
-        "or aggressively mock and reject the links."
-    )
-
-    response = client.models.generate_content(
-        model=TEXT_MODEL,
-        contents=user_text,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt
-        )
-    )
-    await update.message.reply_text(response.text)
-
-if __name__ == '__main__':
-    application = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
-    application.add_handler(MessageHandler(None, handle_message))
-    application.run_polling()
