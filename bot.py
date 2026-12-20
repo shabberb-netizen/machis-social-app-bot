@@ -6,7 +6,7 @@ from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filte
 from google import genai
 from google.genai import types
 
-TELEGRAM_TOKEN = "9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4"
+TELEGRAM_TOKEN = os.getenv("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
