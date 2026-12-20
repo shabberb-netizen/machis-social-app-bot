@@ -1,113 +1,62 @@
-import os
 import io
+import os
 import requests
-from telegram import Update
-from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filters
 from google import genai
 from google.genai import types
-
-TELEGRAM_TOKEN = "9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4"
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-
-import requests, time
-
-API_KEY = "ysp_your_key_here"
-HEADERS = {"Authorization": f"Bearer {API_KEY}"}
-r = requests.post(
-    "https://yorespot.com/api/v2/run/qwen_edit",
-    headers=HEADERS,
-    files={"image": open("input.jpg", "rb")},
- def try_yorespot_image(prompt: str) -> bytes | None:
-    if not YORESPOT_API_KEY or not YORESPOT_API_URL:
-        return None
-    try:
-        resp = requests.post(
-            YORESPOT_API_URL,
-            headers={
-                "Authorization": f"Bearer {YORESPOT_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={"prompt": prompt},
-            timeout=30,
-        )
-        resp.raise_for_status()
-        if "image/" in resp.headers.get("Content-Type", "").lower():
-            return resp.content
-        data = resp.json()
-        image_url = data.get("image_url") or data.get("url")
-        if image_url:
-            img_resp = requests.get(image_url, timeout=30)
-            img_resp.raise_for_status()
-            return img_resp.content
-    except Exception as exc:
-        print(f"YoReSpot fallback failed: {exc}")
-    return None
-
-    data={"prompt": "your prompt here", "website": "yoursite.com"},
+from telegram import Update
+from telegram.ext import (
+    ApplicationBuilder,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
 )
-job = r.json()
-status_url = job["status_url"]
 
-# 2. Poll until the image is ready
-while True:
-    s = requests.get(status_url, headers=HEADERS).json()
-    if s["status"] in ("completed", "failed"):
-        break
-    time.sleep(3)
+TELEGRAM_TOKEN = (
+    os.getenv("TELEGRAM_TOKEN")
+    or os.getenv("TELEGRAM_BOT_TOKEN")
+    or ""
+).strip()
+GEMINI_API_KEY = (
+    os.getenv("GEMINI_API_KEY")
+    or os.getenv("GOOGLE_API_KEY")
+    or ""
+).strip()
 
-# 3. Use the result
-if s["status"] == "completed":
-    print("Done:", s["images"])
-else:
-    print("Failed:", s.get("error"))
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 
-TEXT_MODEL = "gemini-3.5-flash-lite"
-IMAGE_MODEL = "imagen-3.0-generate-002"
+TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip()
+
+SYSTEM_INSTRUCTION = (
+    "You are Machis, a helpful and witty Telegram assistant. "
+    "Answer text questions clearly and concisely."
+)
 
 IMAGE_KEYWORDS = [
     "image", "img", "photo", "pic", "picture", "draw", "generate",
     "create", "make", "poster", "logo", "wallpaper", "illustration",
-    "इमेज", "फोटो", "तस्वीर", "चित्र", "बनाओ", "बनाएं", "पोस्टर", "लोगो"
+    "इमेज", "फोटो", "तस्वीर", "चित्र", "बनाओ", "बनाएं", "पोस्टर", "लोगो",
 ]
 
-if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
-    raise ValueError("TELEGRAM_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
-    
-client = genai.Client(api_key=GEMINI_API_KEY)
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message or not update.message.text:
-        return
-    user_text = update.message.text.strip()
-    if not user_text:
-        return
 
-    system_prompt = (
-        "You are Machis, a funny and sarcastic assistant. "
-        "Your goal is to chat with users and ask how you can help them. "
-        "If a user shares any unwanted links, ignore them, block them, "
-        "or aggressively mock and reject the links."
-    )
-
-    response = client.models.generate_content(
-        model=TEXT_MODEL,
-        contents=user_text,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt
-        )
-    )
-    await update.message.reply_text(response.text)
-
-if __name__ == '__main__':
-    application = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
-    application.add_handler(MessageHandler(None, handle_message))
-    application.run_polling()
-    
 def is_image_request(text: str) -> bool:
     lowered = text.lower().strip()
+    if lowered.startswith(("img:", "image:", "draw:")):
+        return True
     return any(word in lowered for word in IMAGE_KEYWORDS)
+
+
+def clean_image_prompt(text: str) -> str:
+    lowered = text.lower().strip()
+    for prefix in ("img:", "image:", "draw:"):
+        if lowered.startswith(prefix):
+            return text[len(prefix):].strip() or text
+    return text
+
 
 def try_yorespot_image(prompt: str) -> bytes | None:
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
@@ -121,7 +70,7 @@ def try_yorespot_image(prompt: str) -> bytes | None:
                 "Content-Type": "application/json",
             },
             json={"prompt": prompt},
-            timeout=30,
+            timeout=45,
         )
         resp.raise_for_status()
 
@@ -132,13 +81,14 @@ def try_yorespot_image(prompt: str) -> bytes | None:
         data = resp.json()
         image_url = data.get("image_url") or data.get("url")
         if image_url:
-            img_resp = requests.get(image_url, timeout=30)
+            img_resp = requests.get(image_url, timeout=45)
             img_resp.raise_for_status()
             return img_resp.content
     except Exception as exc:
-        print(f"YoReSpot fallback failed: {exc}")
+        print(f"YoReSpot image failed: {exc}")
 
     return None
+
 
 def extract_gemini_image_bytes(response) -> bytes | None:
     candidates = getattr(response, "candidates", None) or []
@@ -153,6 +103,63 @@ def extract_gemini_image_bytes(response) -> bytes | None:
     return None
 
 
+async def send_generated_image(update: Update, context: ContextTypes.DEFAULT_TYPE, prompt: str) -> None:
+    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="upload_photo")
+
+    image_bytes = try_yorespot_image(prompt)
+    source_label = "YoReSpot"
+
+    if not image_bytes:
+        if client is None:
+            await update.message.reply_text("GEMINI_API_KEY सेट नहीं है, इसलिए इमेज नहीं बन पाई।")
+            return
+
+        source_label = "Gemini"
+        response = client.models.generate_content(
+            model=IMAGE_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+            ),
+        )
+        image_bytes = extract_gemini_image_bytes(response)
+
+    if not image_bytes:
+        await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
+        return
+
+    image_stream = io.BytesIO(image_bytes)
+    image_stream.name = "generated.jpg"
+    await update.message.reply_photo(
+        photo=image_stream,
+        caption=f"यह रही आपकी इमेज ({source_label})।",
+    )
+
+
+async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
+    await update.message.reply_text(
+        "नमस्ते! मैं Machis हूँ।\n"
+        "• सामान्य सवालों के लिए सीधे मैसेज भेजें।\n"
+        "• इमेज बनाने के लिए लिखें: 'cute puppy image' या '/img cute puppy'"
+    )
+
+
+async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
+    prompt = " ".join(context.args).strip()
+    if not prompt:
+        await update.message.reply_text("उपयोग: /img cute puppy dog")
+        return
+
+    try:
+        await send_generated_image(update, context, prompt)
+    except Exception as exc:
+        await update.message.reply_text(f"इमेज बनाते समय त्रुटि आई: {str(exc)[:300]}")
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
@@ -161,79 +168,51 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if not user_text:
         return
 
-    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-
     try:
         if is_image_request(user_text):
-            image_bytes = try_yorespot_image(user_text)
-            source_label = "YoReSpot"
+            prompt = clean_image_prompt(user_text)
+            await send_generated_image(update, context, prompt)
+            return
 
-            if not image_bytes:
-                source_label = "Gemini"
-                response = client.models.generate_content(
-                    model=IMAGE_MODEL,
-                    contents=user_text,
-                    config=types.GenerateContentConfig(
-                        response_modalities=["IMAGE"],
-                    ),
-                )
-                image_bytes = extract_gemini_image_bytes(response)
+        if client is None:
+            await update.message.reply_text("GEMINI_API_KEY सेट नहीं है।")
+            return
 
-            if not image_bytes:
-                await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
-                return
-
-            image_stream = io.BytesIO(image_bytes)
-            image_stream.name = "generated.jpg"
-            await update.message.reply_photo(photo=image_stream, caption=f"यह रही आपकी इमेज ({source_label})।")
-        else:
-            response = client.models.generate_content(
-                model=TEXT_MODEL,
-                contents=user_text,
-            )
-
-            reply_text = (response.text or "").strip()
-            if not reply_text:
-                reply_text = "कोई जवाब नहीं मिल पाया, कृपया दोबारा पूछें।"
-
-            await update.message.reply_text(reply_text)
-
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        response = client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=user_text,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+            ),
+        )
+        reply_text = (response.text or "").strip() or "कोई जवाब नहीं मिल पाया, कृपया दोबारा पूछें।"
+        await update.message.reply_text(reply_text)
     except Exception as exc:
         err_msg = str(exc)
         if "503" in err_msg or "UNAVAILABLE" in err_msg.upper():
-            await update.message.reply_text("सर्वर अभी व्यस्त है (UNAVAILABLE)। थोड़ी देर बाद फिर कोशिश करें।")
+            await update.message.reply_text("सर्वर अभी व्यस्त है। थोड़ी देर बाद फिर कोशिश करें।")
         else:
             await update.message.reply_text(f"एक त्रुटि आई: {err_msg[:300]}")
 
 
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    print(f"Telegram error: {context.error}")
+
+
 def main() -> None:
+    if not TELEGRAM_TOKEN:
+        raise RuntimeError("TELEGRAM_TOKEN (या TELEGRAM_BOT_TOKEN) सेट करना ज़रूरी है!")
+
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
+    app.add_handler(CommandHandler("start", start_command))
+    app.add_handler(CommandHandler("img", img_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_error_handler(error_handler)
+
     print("Bot is running...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":
     main()
-@dp.message(Command("start"))
-async def cmd_start(message: types.Message):
-    await message.answer("Hello! I am your bot. How can I help you today?")
- 
-@dp.message()
-async def cmd_start(message: types.Message):
-     if not message.text:
-         return
-     try:
-      response = client.models.generate_content (
-          model="gemini-3.5-flash-lite",
-          contents=message.text,
-      )
-      await message.answer(response.text or "No response generated.") 
-     except Exception as e:
-       await message.answer(f"Sorry, an error occurred:{e}")
-
-async def main():
- await dp.start_polling(bot)
-
-if __name__== "__main__":
-  asyncio.run(main())
