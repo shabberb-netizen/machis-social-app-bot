@@ -202,7 +202,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 
 def main() -> None:
     if not TELEGRAM_TOKEN:
-        raise RuntimeError("TELEGRAM_TOKEN (या TELEGRAM_BOT_TOKEN) सेट करना ज़रूरी है!")
+        raise RuntimeError("TELEGRAM_TOKEN ("TELEGRAM_BOT_TOKEN") सेट करना ज़रूरी है!")
 
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
