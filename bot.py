@@ -13,12 +13,36 @@ import requests, time
 
 API_KEY = "ysp_your_key_here"
 HEADERS = {"Authorization": f"Bearer {API_KEY}"}
-
-# 1. Submit the job (returns immediately with status "queued")
 r = requests.post(
     "https://yorespot.com/api/v2/run/qwen_edit",
     headers=HEADERS,
     files={"image": open("input.jpg", "rb")},
+    def try_yorespot_image(prompt: str) -> bytes | None:
+    if not YORESPOT_API_KEY or not YORESPOT_API_URL:
+        return None
+    try:
+        resp = requests.post(
+            YORESPOT_API_URL,
+            headers={
+                "Authorization": f"Bearer {YORESPOT_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={"prompt": prompt},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        if "image/" in resp.headers.get("Content-Type", "").lower():
+            return resp.content
+        data = resp.json()
+        image_url = data.get("image_url") or data.get("url")
+        if image_url:
+            img_resp = requests.get(image_url, timeout=30)
+            img_resp.raise_for_status()
+            return img_resp.content
+    except Exception as exc:
+        print(f"YoReSpot fallback failed: {exc}")
+    return None
+
     data={"prompt": "your prompt here", "website": "yoursite.com"},
 )
 job = r.json()
