@@ -17,8 +17,7 @@ r = requests.post(
     "https://yorespot.com/api/v2/run/qwen_edit",
     headers=HEADERS,
     files={"image": open("input.jpg", "rb")},
-def try_yorespot_image(prompt: str) -> 
-bytes | None:
+ def try_yorespot_image(prompt: str) -> bytes | None:
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
         return None
     try:
