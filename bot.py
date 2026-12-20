@@ -13,6 +13,40 @@ YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 TEXT_MODEL = "gemini-3.5-flash-lite"
 IMAGE_MODEL = "imagen-3.0-generate-002"
 
+if is_image_request(user_text):
+    image_bytes = try_yorespot_image(user_text)
+    source_label = "YoReSpot"
+
+    if not image_bytes:
+        source_label = "Gemini"
+        response = client.models.generate_content(
+            model=IMAGE_MODEL,
+            contents=user_text,
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+            ),
+        )
+
+        candidates = response.candidates if response and response.candidates else []
+        for cand in candidates:
+            content = getattr(cand, "content", None)
+            parts = getattr(content, "parts", None) or []
+            for part in parts:
+                inline_data = getattr(part, "inline_data", None)
+                if inline_data and getattr(inline_data, "data", None):
+                    image_bytes = inline_data.data
+                    break
+            if image_bytes:
+                break
+
+    if not image_bytes:
+        await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
+        return
+
+    image_stream = io.BytesIO(image_bytes)
+    image_stream.name = "generated.jpg"
+    await update.message.reply_photo(photo=image_stream, caption=f"यह रही आपकी इमेज ({source_label})।")
+
 IMAGE_KEYWORDS = [
     "image", "img", "photo", "pic", "picture", "draw", "generate",
     "create", "make", "poster", "logo", "wallpaper", "illustration",
