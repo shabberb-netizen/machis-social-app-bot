@@ -22,7 +22,7 @@ IMAGE_KEYWORDS = [
 ]
 
 if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
-    raise ValueError("TELEGRAM_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
+    raise ValueError("TELEGRAM_BOT_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
