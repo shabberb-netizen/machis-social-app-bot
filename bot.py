@@ -202,7 +202,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 
 def main() -> None:
     if not TELEGRAM_TOKEN:
-        raise RuntimeError("TELEGRAM_TOKEN") 
+       raise RuntimeError("TELEGRAM_TOKEN"("TELEGRAM_BOT_TOKEN")") 
 
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
@@ -214,5 +214,6 @@ def main() -> None:
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__":main()
+    print("ENV KEYS:", [k for k in os.environ.keys() if "TOKEN" in k or "GEMINI" in k or "KEY" in k])
+
