@@ -29,6 +29,11 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
+     prompt = " ".join(context.args).strip()
+    if not prompt:
+        await update.message.reply_text("उपयोग: /img cute puppy dog")
+        return
+    # यहाँ सीधे try_yorespot_image(prompt) -> Gemini generate_content(IMAGE) कॉल करें
     user_text = update.message.text.strip()
     if not user_text:
         return
