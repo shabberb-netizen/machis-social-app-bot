@@ -6,14 +6,14 @@ from telegram.ext import ApplicationBuilder, MessageHandler, ContextTypes, filte
 from google import genai
 from google.genai import types
 
-TELEGRAM_TOKEN = os.getenv("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4")
+TELEGRAM_BOT_TOKEN = "9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 
-TEXT_MODEL = "gemini-3.5-flash lite"
-IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip()
+TEXT_MODEL = "gemini-2.5-flash"
+IMAGE_MODEL = "imagen-3.0-generate-002"
 
 IMAGE_KEYWORDS = [
     "image", "img", "photo", "pic", "picture", "draw", "generate",
@@ -21,18 +21,8 @@ IMAGE_KEYWORDS = [
     "इमेज", "फोटो", "तस्वीर", "चित्र", "बनाओ", "बनाएं", "पोस्टर", "लोगो"
 ]
 
-TELEGRAM_TOKEN = (
-    os.getenv("TELEGRAM_TOKEN")
-    or os.getenv("TELEGRAM_BOT_TOKEN")
-    or ""
-).strip()
-GEMINI_API_KEY = (
-    os.getenv("GEMINI_API_KEY")
-    or os.getenv("GOOGLE_API_KEY")
-    or ""
-).strip()
 if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
-   raise ValueError("TELEGRAM_BOT_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
+    raise ValueError("TELEGRAM_TOKEN और GEMINI_API_KEY सेट करना ज़रूरी है!")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -74,19 +64,6 @@ def try_yorespot_image(prompt: str) -> bytes | None:
     return None
 
 
-def extract_gemini_image_bytes(response) -> bytes | None:
-    candidates = getattr(response, "candidates", None) or []
-    for cand in candidates:
-        content = getattr(cand, "content", None)
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
-            inline_data = getattr(part, "inline_data", None)
-            data = getattr(inline_data, "data", None) if inline_data else None
-            if data:
-                return data
-    return None
-
-
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
@@ -103,15 +80,18 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             source_label = "YoReSpot"
 
             if not image_bytes:
-                source_label = "Gemini"
-                response = client.models.generate_content(
+                source_label = "Imagen"
+                response = client.models.generate_images(
                     model=IMAGE_MODEL,
-                    contents=user_text,
-                    config=types.GenerateContentConfig(
-                        response_modalities=["IMAGE"],
+                    prompt=user_text,
+                    config=types.GenerateImagesConfig(
+                        number_of_images=1,
+                        output_mime_type="image/jpeg",
                     ),
                 )
-                image_bytes = extract_gemini_image_bytes(response)
+                generated = response.generated_images if response and response.generated_images else []
+                if generated and generated[0].image and generated[0].image.image_bytes:
+                    image_bytes = generated[0].image.image_bytes
 
             if not image_bytes:
                 await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
