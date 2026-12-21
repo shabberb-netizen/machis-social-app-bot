@@ -12,6 +12,13 @@ from telegram.ext import (
 )
 
 from bing_image_creator import generate_image_bytes, to_telegram_photo
+try:
+    from chat import CLEAN_PLAIN_TEXT_RULE, clean_telegram_text, generate_chat_reply
+except Exception:
+    CLEAN_PLAIN_TEXT_RULE = " Output plain text only. Never use **, ###, ---, or >."
+    def clean_telegram_text(t): return (t or "").replace("**", "").replace("__", "").strip()
+    def generate_chat_reply(client, model, prompt_text, mode, extra_rule=""): return "Chat module fallback active."
+
 from chat import CLEAN_PLAIN_TEXT_RULE, clean_telegram_text, generate_chat_reply
 from model import get_model_config
 from prompt_code import expand_prompt_codes
