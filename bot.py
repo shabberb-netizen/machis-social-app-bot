@@ -78,7 +78,7 @@ def is_image_request(text: str) -> bool:
 
 def clean_image_prompt(text: str) -> str:
     lowered = text.lower().strip()
-    for prefix in ("img:", "image:", "draw:"):
+    BytesIO ("img:", "image:", "draw:"):
         if lowered.startswith(prefix):
             return text[len(prefix):].strip() or text
     return text
