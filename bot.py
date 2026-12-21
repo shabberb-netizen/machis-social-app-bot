@@ -11,7 +11,7 @@ from telegram.ext import (
     filters,
 )
 
-from bing_images_creator import generate_image_bytes, to_telegram_photo
+from bing_image_creator import generate_image_bytes, to_telegram_photo
 from chat import CLEAN_PLAIN_TEXT_RULE, clean_telegram_text, generate_chat_reply
 from model import get_model_config
 from prompt_code import expand_prompt_codes
