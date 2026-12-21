@@ -6,6 +6,34 @@ from telegram.ext import ContextTypes
 MAX_HISTORY_TURNS = 12
 DEFAULT_ROLE = "Friendly mentor & story partner"
 
+try:
+    from chat import (
+        CLEAN_PLAIN_TEXT_RULE,
+        clean_telegram_text,
+        generate_chat_reply,
+    )
+except Exception as exc:
+    print(f"Warning: chat import failed ({exc}), using Gemini fallback.")
+
+    CLEAN_PLAIN_TEXT_RULE = " Output plain text only. Never use **, ###, ---, or >."
+
+    def clean_telegram_text(text: str) -> str:
+        return (text or "").replace("**", "").replace("__", "").strip()
+
+    def generate_chat_reply(client, model: str, prompt_text: str, mode: str, extra_rule: str = "") -> str:
+        if client is None:
+            return "GEMINI_API_KEY missing hai Railway Variables mein."
+        try:
+            resp = client.models.generate_content(
+                model=model,
+                contents=prompt_text,
+                config=types.GenerateContentConfig(
+                    system_instruction="You are a helpful AI chat assistant." + extra_rule + CLEAN_PLAIN_TEXT_RULE
+                ),
+            )
+            return clean_telegram_text(resp.text or "") or "No response generated."
+        except Exception as e:
+            return f"Chat API error: {e}"
 
 def create_gemini_client(api_key: str):
     return genai.Client(api_key=api_key) if api_key else None
