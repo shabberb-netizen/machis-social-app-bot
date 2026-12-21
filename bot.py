@@ -83,7 +83,6 @@ def generate_yorespot_image(prompt: str) -> bytes | None:
 
 # सही (अगर ज़रूरत हो तो):
 # files={"image": ("input.jpg", buf.getvalue(), "image/jpeg")}
-  return None
 
     try:
         resp = requests.post(
