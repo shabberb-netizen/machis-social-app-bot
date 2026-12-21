@@ -28,6 +28,8 @@ TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
+TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+import requests, time
 IMAGE_KEYWORDS = (
     "image", "img", "photo", "pic", "picture", "draw", "generate",
     "create", "make", "poster", "logo", "wallpaper",
