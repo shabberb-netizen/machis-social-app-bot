@@ -14,12 +14,31 @@ from telegram.ext import (
     filters,
 )
 
-# Safe import for prompt_code.py so bot still boots if file is incomplete
+from chat import (
+    CLEAN_PLAIN_TEXT_RULE,
+    IMAGE_PROMPT_INTENT_RE,
+    clean_telegram_text,
+    fetch_daily_news,
+    generate_chat_or_prompt_reply,
+)
+
 try:
-    from prompt_code import expand_prompt_codes as _external_expand
+    from images_prompt_a_to_z import expand_prompt_codes as _external_expand
 except Exception as exc:
-    print(f"Warning: prompt_code.py import issue ({exc}). Using fallback expander.")
+    print(f"Warning: images_prompt_a_to_z import failed: {exc}")
     _external_expand = None
+
+try:
+    from roleplay_mode import (
+        generate_roleplay_reply,
+        parse_vibe_command,
+        reset_roleplay_history,
+    )
+except Exception as exc:
+    print(f"Warning: roleplay_mode import failed: {exc}")
+    generate_roleplay_reply = None
+    parse_vibe_command = None
+    reset_roleplay_history = lambda _uid: None
 
 TELEGRAM_TOKEN = (
     os.getenv("TELEGRAM_TOKEN")
@@ -31,6 +50,7 @@ GEMINI_API_KEY = (
     or os.getenv("GOOGLE_API_KEY")
     or ""
 ).strip()
+NEWS_API_KEY = os.getenv("NEWS_API_KEY", "").strip()
 
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
@@ -50,69 +70,17 @@ YORESPOT_ROUTE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-IMAGE_PROMPT_INTENT_RE = re.compile(
-    r"\b(prompt|image|img|wallpaper|poster|photo|saree|sare)\b",
-    re.IGNORECASE,
-)
-
 SAME_COPY_RE = re.compile(
-    r"\b(same\s*copy|100\s*%\s*copy|exact\s*copy|identical|image\s*1.*image\s*2|same\s*prompt)\b",
+    r"\b(same\s*copy|100\s*%\s*copy|exact\s*copy|identical|image\s*1.*image\s*2|same\s*prompt|lock100)\b",
     re.IGNORECASE,
 )
 
 SAME_COPY_RULE = (
     " CRITICAL CONSISTENCY LOCK: Output ONE identical image generation prompt "
     "meant to produce Image 1 and Image 2 as an exact 100% copy of each other. "
-    "Lock the exact same subject identity, facial features, age, hair, expression, "
-    "outfit, colors, jewelry, pose, camera angle, lens (e.g. 85mm), lighting, "
-    "shadows, background, framing, and color grade. Do NOT vary outfits, poses, "
-    "angles, or scenes. Do NOT give Option 1 / Option 2 or alternatives."
+    "Lock subject identity, face, hair, expression, outfit, colors, pose, lens, "
+    "lighting, shadows, background, and framing. No Option 1/Option 2."
 )
-
-CLEAN_PLAIN_TEXT_RULE = (
-    " Output plain text only. Never use **, ***, ###, ---, > blockquotes, "
-    "or --ar flags. Do not add intros, outros, or roleplay offers."
-)
-
-from roleplay_mode import (
-    generate_roleplay_reply,
-    parse_vibe_command,
-    reset_roleplay_history,
-)
-    if data == "menu_roleplay":
-        reset_roleplay_history(user_id)
-        
-        if current_state == "image_creator":
-            await send_generated_image(update, context, effective_input)
-            return
-
-        if current_state == "roleplay":
-            vibe = parse_vibe_command(user_id, raw_text)
-            if vibe:
-                await update.message.reply_text(f"Roleplay vibe set to: {vibe}")
-                return
-
-            wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(effective_input))
-            if not wants_image_prompt:
-                reply_text = generate_roleplay_reply(
-                    client,
-                    TEXT_MODEL,
-                    user_id,
-                    effective_input,
-                    same_copy_rule=SAME_COPY_RULE if wants_same_copy else "",
-                    clean_rule=CLEAN_PLAIN_TEXT_RULE,
-                )
-                await update.message.reply_text(clean_telegram_text(reply_text)[:4000])
-                return
-
-        await handle_chat_gemini(
-            update,
-            context,
-            effective_input,
-            current_state,
-            user_id,
-            wants_same_copy,
-        )
 
 
 def expand_text(text: str) -> str:
@@ -124,15 +92,6 @@ def expand_text(text: str) -> str:
     return _FALLBACK_CODE_RE.sub(lambda m: m.group(0).upper(), text)
 
 
-def clean_telegram_text(text: str) -> str:
-    text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
-    text = text.replace("**", "").replace("__", "")
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
-
-
 def is_yorespot_prompt(prompt: str) -> bool:
     return bool(YORESPOT_ROUTE_PATTERN.search(prompt))
 
@@ -140,7 +99,6 @@ def is_yorespot_prompt(prompt: str) -> bool:
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message:
         return
-
     user_id = update.effective_user.id
     user_states.setdefault(user_id, "chatting")
 
@@ -151,9 +109,18 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         [InlineKeyboardButton("Chatting", callback_data="menu_chat")],
     ]
     await update.message.reply_text(
-        "Welcome! Choose a mode:",
+        "Welcome! Choose a mode (use /news for daily news):",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
+
+
+async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
+    topic = " ".join(context.args).strip() or "India & world"
+    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+    summary = fetch_daily_news(client, TEXT_MODEL, NEWS_API_KEY, topic)
+    await update.message.reply_text(summary[:4000])
 
 
 async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -165,16 +132,16 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     user_id = query.from_user.id
     data = query.data
 
+    if data == "menu_roleplay":
+        reset_roleplay_history(user_id)
+
     mode_map = {
-        "menu_prompt": ("prompt_port", "Prompt Port active. Send your prompt or idea."),
+        "menu_prompt": ("prompt_port", "Prompt Port active. Send your prompt or codes."),
         "menu_image": ("image_creator", "Image Creations active. Send an image prompt."),
-        "menu_roleplay": ("roleplay", "Roleplay active. Send a character or scene."),
+        "menu_roleplay": ("roleplay", "Roleplay active. Try vibe: mix | hot | deep | raw"),
         "menu_chat": ("chatting", "Chatting active. Ask anything."),
     }
-
-    state, msg = mode_map.get(
-        data, ("chatting", "Chatting active. Ask anything.")
-    )
+    state, msg = mode_map.get(data, ("chatting", "Chatting active. Ask anything."))
     user_states[user_id] = state
     await query.edit_message_text(msg)
 
@@ -186,8 +153,7 @@ async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if not raw_prompt:
         await update.message.reply_text("Usage: /img <prompt>")
         return
-    expanded_prompt = expand_text(raw_prompt)
-    await send_generated_image(update, context, expanded_prompt)
+    await send_generated_image(update, context, expand_text(raw_prompt))
 
 
 def generate_yorespot_image(prompt: str) -> bytes | None:
@@ -244,7 +210,6 @@ async def send_generated_image(
 ) -> None:
     if not update.message:
         return
-
     use_yorespot = is_yorespot_prompt(prompt)
     if use_yorespot and (not YORESPOT_API_KEY or not YORESPOT_API_URL):
         await update.message.reply_text("YORESPOT_API_KEY or YORESPOT_API_URL is missing.")
@@ -253,77 +218,15 @@ async def send_generated_image(
         await update.message.reply_text("GEMINI_API_KEY is missing.")
         return
 
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id, action="upload_photo"
-    )
+    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="upload_photo")
     image_bytes, provider = route_image_generation(prompt)
-
     if not image_bytes:
         await update.message.reply_text(f"Image generation failed via {provider}.")
         return
 
-    image_stream = io.BytesIO(image_bytes)
-    image_stream.name = "image.jpg"
-    await update.message.reply_photo(
-        photo=image_stream,
-        caption=f"Generated via {provider}.",
-    )
-
-
-async def handle_chat_gemini(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-    prompt_text: str,
-    state: str,
-    user_id: int,
-    wants_same_copy: bool,
-) -> None:
-    if not update.message:
-        return
-    if client is None:
-        await update.message.reply_text("GEMINI_API_KEY is missing.")
-        return
-
-    await context.bot.send_chat_action(
-        chat_id=update.effective_chat.id, action="typing"
-    )
-
-    wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(prompt_text))
-    is_prompt_mode = state == "prompt_port" or (state == "roleplay" and wants_image_prompt)
-
-    if is_prompt_mode:
-        system_instruction = (
-            "Return one clean, ready-to-use AI image generation prompt. "
-            "Treat 'sare' or 'saree' as a traditional Indian saree, not a sci-fi species."
-            + (SAME_COPY_RULE if wants_same_copy else "")
-            + CLEAN_PLAIN_TEXT_RULE
-        )
-    elif state == "roleplay":
-        system_instruction = (
-            "Stay in character and reply concisely as a roleplay partner."
-            + (SAME_COPY_RULE if wants_same_copy else "")
-            + CLEAN_PLAIN_TEXT_RULE
-        )
-    else:
-        system_instruction = (
-            "You are a helpful assistant. Treat 'sare' or 'saree' as an Indian saree."
-            + (SAME_COPY_RULE if wants_same_copy else "")
-            + CLEAN_PLAIN_TEXT_RULE
-        )
-
-    response = client.models.generate_content(
-        model=TEXT_MODEL,
-        contents=prompt_text,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-        ),
-    )
-    reply_text = clean_telegram_text(response.text or "") or "No response generated."
-
-    if is_prompt_mode:
-        user_last_prompts[user_id] = reply_text
-
-    await update.message.reply_text(reply_text[:4000])
+    stream = io.BytesIO(image_bytes)
+    stream.name = "image.jpg"
+    await update.message.reply_photo(photo=stream, caption=f"Generated via {provider}.")
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -334,9 +237,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if not raw_text:
         return
 
-    expanded_text = expand_text(raw_text)
     user_id = update.effective_user.id
     current_state = user_states.get(user_id, "chatting")
+    expanded_text = expand_text(raw_text)
     wants_same_copy = bool(SAME_COPY_RE.search(expanded_text))
     last_prompt = user_last_prompts.get(user_id, "")
 
@@ -352,14 +255,46 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             await send_generated_image(update, context, effective_input)
             return
 
-        await handle_chat_gemini(
-            update,
-            context,
+        if current_state == "roleplay" and parse_vibe_command is not None:
+            vibe = parse_vibe_command(user_id, raw_text)
+            if vibe:
+                await update.message.reply_text(f"Roleplay vibe set to: {vibe}")
+                return
+
+        wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(effective_input))
+        if (
+            current_state == "roleplay"
+            and not wants_image_prompt
+            and generate_roleplay_reply is not None
+            and client is not None
+        ):
+            await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+            reply = generate_roleplay_reply(
+                client,
+                TEXT_MODEL,
+                user_id,
+                effective_input,
+                same_copy_rule=SAME_COPY_RULE if wants_same_copy else "",
+                clean_rule=CLEAN_PLAIN_TEXT_RULE,
+            )
+            await update.message.reply_text(clean_telegram_text(reply)[:4000])
+            return
+
+        if client is None:
+            await update.message.reply_text("GEMINI_API_KEY is missing.")
+            return
+
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+        reply_text, is_prompt_mode = generate_chat_or_prompt_reply(
+            client,
+            TEXT_MODEL,
             effective_input,
             current_state,
-            user_id,
-            wants_same_copy,
+            same_copy_rule=SAME_COPY_RULE if wants_same_copy else "",
         )
+        if is_prompt_mode:
+            user_last_prompts[user_id] = reply_text
+        await update.message.reply_text(reply_text[:4000])
     except Exception as exc:
         await update.message.reply_text(f"Error: {str(exc)[:300]}")
 
@@ -378,6 +313,7 @@ def main() -> None:
 
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
+    app.add_handler(CommandHandler("news", news_command))
     app.add_handler(CommandHandler("img", img_command))
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
