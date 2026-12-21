@@ -41,8 +41,9 @@ IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
 user_states: dict[int, str] = {}
+user_last_prompts: dict[int, str] = {}
 
-_FALLBACK_CODE_RE = re.compile(r"\b([A-Z](?:100|[1-9][0-9]?))\b", re.IGNORECASE)
+_FALLBACK_CODE_RE = re.compile(r"\b([A-Z]{1,2}(?:100|[1-9][0-9]?))\b", re.IGNORECASE)
 
 YORESPOT_ROUTE_PATTERN = re.compile(
     r"\b(swap|swappy|faceswap|face[-\s]?swap|big|large|huge|upscale|hd|4k|high[-\s]?res(?:olution)?|poster|banner|wallpaper|widescreen|panorama|panoramic)\b",
@@ -52,6 +53,20 @@ YORESPOT_ROUTE_PATTERN = re.compile(
 IMAGE_PROMPT_INTENT_RE = re.compile(
     r"\b(prompt|image|img|wallpaper|poster|photo|saree|sare)\b",
     re.IGNORECASE,
+)
+
+SAME_COPY_RE = re.compile(
+    r"\b(same\s*copy|100\s*%\s*copy|exact\s*copy|identical|image\s*1.*image\s*2|same\s*prompt)\b",
+    re.IGNORECASE,
+)
+
+SAME_COPY_RULE = (
+    " CRITICAL CONSISTENCY LOCK: Output ONE identical image generation prompt "
+    "meant to produce Image 1 and Image 2 as an exact 100% copy of each other. "
+    "Lock the exact same subject identity, facial features, age, hair, expression, "
+    "outfit, colors, jewelry, pose, camera angle, lens (e.g. 85mm), lighting, "
+    "shadows, background, framing, and color grade. Do NOT vary outfits, poses, "
+    "angles, or scenes. Do NOT give Option 1 / Option 2 or alternatives."
 )
 
 CLEAN_PLAIN_TEXT_RULE = (
@@ -216,7 +231,12 @@ async def send_generated_image(
 
 
 async def handle_chat_gemini(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, expanded_text: str, state: str
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    prompt_text: str,
+    state: str,
+    user_id: int,
+    wants_same_copy: bool,
 ) -> None:
     if not update.message:
         return
@@ -228,33 +248,41 @@ async def handle_chat_gemini(
         chat_id=update.effective_chat.id, action="typing"
     )
 
-    wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(expanded_text))
+    wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(prompt_text))
+    is_prompt_mode = state == "prompt_port" or (state == "roleplay" and wants_image_prompt)
 
-    if state == "prompt_port" or (state == "roleplay" and wants_image_prompt):
+    if is_prompt_mode:
         system_instruction = (
             "Return one clean, ready-to-use AI image generation prompt. "
             "Treat 'sare' or 'saree' as a traditional Indian saree, not a sci-fi species."
+            + (SAME_COPY_RULE if wants_same_copy else "")
             + CLEAN_PLAIN_TEXT_RULE
         )
     elif state == "roleplay":
         system_instruction = (
             "Stay in character and reply concisely as a roleplay partner."
+            + (SAME_COPY_RULE if wants_same_copy else "")
             + CLEAN_PLAIN_TEXT_RULE
         )
     else:
         system_instruction = (
             "You are a helpful assistant. Treat 'sare' or 'saree' as an Indian saree."
+            + (SAME_COPY_RULE if wants_same_copy else "")
             + CLEAN_PLAIN_TEXT_RULE
         )
 
     response = client.models.generate_content(
         model=TEXT_MODEL,
-        contents=expanded_text,
+        contents=prompt_text,
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
         ),
     )
     reply_text = clean_telegram_text(response.text or "") or "No response generated."
+
+    if is_prompt_mode:
+        user_last_prompts[user_id] = reply_text
+
     await update.message.reply_text(reply_text[:4000])
 
 
@@ -269,13 +297,29 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     expanded_text = expand_text(raw_text)
     user_id = update.effective_user.id
     current_state = user_states.get(user_id, "chatting")
+    wants_same_copy = bool(SAME_COPY_RE.search(expanded_text))
+    last_prompt = user_last_prompts.get(user_id, "")
+
+    effective_input = expanded_text
+    if wants_same_copy and last_prompt:
+        effective_input = (
+            f"Reuse this exact base prompt verbatim without changing details: {last_prompt}\n"
+            f"User request: {expanded_text}"
+        )
 
     try:
         if current_state == "image_creator":
-            await send_generated_image(update, context, expanded_text)
+            await send_generated_image(update, context, effective_input)
             return
 
-        await handle_chat_gemini(update, context, expanded_text, current_state)
+        await handle_chat_gemini(
+            update,
+            context,
+            effective_input,
+            current_state,
+            user_id,
+            wants_same_copy,
+        )
     except Exception as exc:
         await update.message.reply_text(f"Error: {str(exc)[:300]}")
 
