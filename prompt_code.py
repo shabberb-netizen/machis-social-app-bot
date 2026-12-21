@@ -429,6 +429,1001 @@ M76 - M100: Moods, Atmosphere & Finishes
 • M99: Balanced all-purpose M-code preset
 
 • M100: Custom / special mood, atmosphere, or finish preset
+
+N1 - N25: Nature, Outdoors & Environments
+• N1: Lush green park with mature trees and soft light
+
+• N2: Sunny sandy beach with gentle ocean waves
+
+• N3: Scenic mountain peaks under clear blue sky
+
+• N4: Calm lakeside scenery with soft water reflections
+
+• N5: Quiet garden pathway lined with flowers and greenery
+
+• N6: Misty forest trail with diffused morning light
+
+• N7: Open countryside meadow with tall grass and horizon
+
+• N8: Golden wheat or crop field in warm evening light
+
+• N9: Coastal cliffs overlooking deep blue sea
+
+• N10: Serene bamboo grove with dappled sunlight
+
+• N11: Sunlit orchard or fruit tree grove
+
+• N12: Snowy winter pine forest scenery
+
+• N13: Warm sandstone desert dunes in sunlight
+
+• N14: Lush tropical palm garden in bright daylight
+
+• N15: Quiet bridge over a calm stream or canal
+
+• N16: Rolling green hills under scattered clouds
+
+• N17: Sandy shoreline at golden hour sunset
+
+• N18: Foggy mountain ridge with atmospheric depth
+
+• N19: Open park lawn with dappled tree shadows
+
+• N20: Peaceful river ghat or waterfront steps
+
+• N21: Starlit night sky over quiet natural landscape
+
+• N22: Scenic coastal road overlooking ocean
+
+• N23: Wildflower meadow in soft natural light
+
+• N24: Peaceful garden bench under leafy branches
+
+• N25: Calm pond with lily pads and surrounding greenery
+
+N26 - N50: Nature, Outdoors & Environments
+• N26: Wide valley view with soft atmospheric haze
+
+• N27: Softly lit evening promenade by water
+
+• N28: Natural stone wall with climbing vines outdoors
+
+• N29: Quiet morning street or lane with sunrise light
+
+• N30: Fresh spring blossoms and green foliage
+
+• N31: Warm autumn leaves and golden outdoor tones
+
+• N32: Calm desert salt flat or wide open plain
+
+• N33: Soft morning mist over water and fields
+
+• N34: Shaded courtyard garden with potted plants
+
+• N35: Gentle ocean breeze along sandy coast
+
+• N36: Sunlit botanical greenhouse with ferns and palms
+
+• N37: Quiet countryside path with trees on both sides
+
+• N38: Crisp mountain air and bright natural clarity
+
+• N39: Evening twilight sky over open landscape
+
+• N40: Softly blurred natural foliage in foreground
+
+• N41: Peaceful terrace garden overlooking greenery
+
+• N42: Warm afternoon sun on natural stone and earth
+
+• N43: Calm water ripples reflecting sky tones
+
+• N44: Lush tropical leaves with bright highlights
+
+• N45: Quiet lakeside dock or wooden pier
+
+• N46: Softly diffused overcast outdoor scenery
+
+• N47: Golden sunset glow across open horizon
+
+• N48: Serene nature trail with filtered sunlight
+
+• N49: Fresh rain-washed leaves and outdoor sheen
+
+• N50: Balanced all-purpose N-series nature preset
+
+N51 - N75: Nature, Outdoors & Environments
+• N51: Sunlit glasshouse with climbing plants and shadows
+
+• N52: Quiet riverbank with soft natural reeds
+
+• N53: Open sky with soft clouds and wide horizon
+
+• N54: Warm terracotta earth and desert flora
+
+• N55: Peaceful outdoor courtyard at dusk
+
+• N56: Crisp winter frost and clear daylight
+
+• N57: Softly glowing golden grass in evening sun
+
+• N58: Gentle breeze moving tree branches and grass
+
+• N59: Calm coastal cove with soft water tones
+
+• N60: Lush green hills with soft atmospheric depth
+
+• N61: Quiet garden alcove with natural shade
+
+• N62: Warm sunrise light breaking over horizon
+
+• N63: Natural rocky outcrop near water or hills
+
+• N64: Soft pastel sky at dawn or dusk
+
+• N65: Relaxed outdoor park setting with soft bokeh
+
+• N66: Sun-dappled forest floor and green canopy
+
+• N67: Calm evening breeze by quiet water
+
+• N68: Wide scenic landscape with balanced framing
+
+• N69: Warm earthy outdoor tones and natural textures
+
+• N70: Fresh morning dew and soft daylight
+
+• N71: Peaceful rural lane with open sky
+
+• N72: Softly misty hills in cool morning light
+
+• N73: Bright tropical beach and clear water
+
+• N74: Quiet shaded veranda facing garden
+
+• N75: Balanced N-series outdoor preset
+
+N76 - N100: Nature, Outdoors & Environments
+• N76: Warm golden-hour light across natural scenery
+
+• N77: Serene evening twilight over water or hills
+
+• N78: Lush greenery with soft natural shadow play
+
+• N79: Crisp daylight clarity in open nature
+
+• N80: Softly blurred distant trees and sky
+
+• N81: Peaceful coastal walk in gentle light
+
+• N82: Warm amber sunset over quiet landscape
+
+• N83: Natural stone steps in garden or hillside
+
+• N84: Calm reflective water with soft sky glow
+
+• N85: Fresh spring greenery with bright highlights
+
+• N86: Quiet countryside horizon at blue hour
+
+• N87: Softly diffused light through misty air
+
+• N88: Sunlit garden path with natural warmth
+
+• N89: Relaxed outdoor setting with clean depth
+
+• N90: Rich emerald leaves and natural light
+
+• N91: Gentle breeze and soft outdoor atmosphere
+
+• N92: Scenic overlook with wide natural view
+
+• N93: Warm late-afternoon light on trees and grass
+
+• N94: Calm serene outdoor mood with soft tones
+
+• N95: Natural landscape with authentic lighting
+
+• N96: Soft dreamlike light in open nature
+
+• N97: Crisp clear outdoor view with balanced contrast
+
+• N98: Peaceful evening nature ambiance
+
+• N99: Balanced all-purpose N-code preset
+
+• N100: Custom / special nature or outdoor preset
+
+WF1 - WF25: Women Framing, Posture, Silhouette & Styling
+• WF1: Full-length standing portrait with natural posture
+
+• WF2: Waist-up editorial framing with relaxed shoulders
+
+• WF3: Medium close-up focusing on face, hair, and expression
+
+• WF4: Over-the-shoulder framing highlighting back drape and profile
+
+• WF5: Seated portrait with graceful posture and natural poise
+
+• WF6: Three-quarter body angle showing outfit flow and stance
+
+• WF7: Head-and-shoulders framing with soft natural lighting
+
+• WF8: Side profile silhouette highlighting posture and jawline
+
+• WF9: Relaxed walking full-body frame with natural stride
+
+• WF10: Softly turned pose showcasing neckline and collarbone
+
+• WF11: Seated on bench or steps with comfortable leg posture
+
+• WF12: Standing with hands gently clasped in front
+
+• WF13: Casual leaning posture against wall or railing
+
+• WF14: Graceful ethnic drape framing showing pallu or dupatta
+
+• WF15: Medium shot from mid-thigh up with balanced proportions
+
+• WF16: Gentle head tilt with calm, friendly expression
+
+• WF17: Standing with one hand lightly resting near waist or hip
+
+• WF18: Calm centered full-body portrait in clean space
+
+• WF19: Seated cross-legged or relaxed on floor/mat
+
+• WF20: Softly angled back-to-camera glance over shoulder
+
+• WF21: Natural hand placement holding bag, book, or scarf
+
+• WF22: Clean editorial lookbook full-body stance
+
+• WF23: Softly lit shoulder and neck framing in studio light
+
+• WF24: Relaxed seated posture with natural arm position
+
+• WF25: Balanced all-purpose WF-series framing preset
+
+WF26 - WF50: Women Framing, Posture, Silhouette & Styling
+• WF26: Standing in soft side light with relaxed stance
+
+• WF27: Medium portrait framing from chest up
+
+• WF28: Full-body shot with soft breeze moving hair and fabric
+
+• WF29: Seated at café table in natural everyday posture
+
+• WF30: Gentle three-quarter turn with soft welcoming smile
+
+• WF31: Crisp upright posture for formal or festive attire
+
+• WF32: Softly draped shoulder and shawl silhouette
+
+• WF33: Relaxed standing pose with weight shifted on one foot
+
+• WF34: Close-up portrait emphasizing eyes and soft expression
+
+• WF35: Full-length outdoor walk with natural depth
+
+• WF36: Seated on low wall or balcony ledge in calm pose
+
+• WF37: Softly framed upper-body portrait with clean backdrop
+
+• WF38: Graceful twirl or gentle movement in flowing dress/saree
+
+• WF39: Natural hand gesture near face or chin in thought
+
+• WF40: Balanced waist-up portrait with natural proportions
+
+• WF41: Standing in doorway or archway with soft framing
+
+• WF42: Relaxed indoor lounge posture on sofa or chair
+
+• WF43: Crisp profile silhouette against warm evening light
+
+• WF44: Softly angled full-body shot showing attire details
+
+• WF45: Calm standing pose with arms relaxed at sides
+
+• WF46: Medium close-up with natural skin texture and clarity
+
+• WF47: Seated on grass or garden lawn in relaxed pose
+
+• WF48: Gentle look back while walking along path
+
+• WF49: Clean minimalist portrait framing with open space
+
+• WF50: Reliable everyday WF-series framing preset
+
+WF51 - WF75: Women Framing, Posture, Silhouette & Styling
+• WF51: Full-length portrait in sunlit garden or courtyard
+
+• WF52: Softly lit upper-body framing near window light
+
+• WF53: Relaxed seated pose with hands resting in lap
+
+• WF54: Crisp editorial full-body pose with clean lines
+
+• WF55: Medium shot highlighting festive jewelry and neckline
+
+• WF56: Calm standing pose by shoreline or calm water
+
+• WF57: Softly turned three-quarter view with natural poise
+
+• WF58: Seated on wooden pier or steps in relaxed posture
+
+• WF59: Gentle hand movement adjusting dupatta or stole
+
+• WF60: Balanced full-body framing with natural horizon
+
+• WF61: Soft evening portrait with warm ambient highlights
+
+• WF62: Crisp chest-up framing with soft background blur
+
+• WF63: Relaxed casual stance for everyday street style
+
+• WF64: Graceful full-body silhouette in flowing attire
+
+• WF65: Quiet reflective pose looking slightly downward
+
+• WF66: Medium close-up with warm natural lighting
+
+• WF67: Standing in open field or hillside with wide view
+
+• WF68: Seated comfortably in cozy reading or study corner
+
+• WF69: Softly framed shoulder and hair detail in breeze
+
+• WF70: Clean commercial lookbook framing and stance
+
+• WF71: Calm centered upper-body portrait with soft light
+
+• WF72: Relaxed outdoor stance with natural depth separation
+
+• WF73: Graceful seated posture in traditional attire
+
+• WF74: Harmonious full-body composition and proportions
+
+• WF75: Balanced WF-series preset
+
+WF76 - WF100: Women Framing, Posture, Silhouette & Styling
+• WF76: Soft golden-hour full-body portrait framing
+
+• WF77: Crisp medium portrait with natural expression
+
+• WF78: Calm standing pose in minimalist interior
+
+• WF79: Gentle over-the-shoulder look in soft evening light
+
+• WF80: Relaxed seated pose on outdoor patio or terrace
+
+• WF81: Softly lit head-and-shoulders framing with clean tone
+
+• WF82: Natural full-length walk with effortless movement
+
+• WF83: Crisp studio framing with balanced edge space
+
+• WF84: Quiet reflective upper-body portrait by window
+
+• WF85: Graceful festive full-body stance and drape
+
+• WF86: Softly diffused portrait framing with calm mood
+
+• WF87: Relaxed everyday pose with authentic energy
+
+• WF88: Crisp sharp focus on face and attire details
+
+• WF89: Serene outdoor full-body framing in soft light
+
+• WF90: Warm welcoming medium portrait with soft smile
+
+• WF91: Clean modern framing with natural proportions
+
+• WF92: Calm poised full-body portrait in clean space
+
+• WF93: Softly blurred background with clear subject framing
+
+• WF94: Balanced indoor-outdoor portrait framing preset
+
+• WF95: Crisp editorial lookbook framing and balance
+
+• WF96: Serene natural portrait framing with soft light
+
+• WF97: Clean reliable everyday WF-series framing
+
+• WF98: Refined modern portrait framing preset
+
+• WF99: Balanced all-purpose WF-code preset
+
+• WF100: Custom / special women framing, posture, or silhouette preset
+
+BP1 - BP25: Portrait Framing, Posture, Anatomy & Proportions
+• BP1: Full-body standing frame with balanced proportions
+
+• BP2: Waist-up portrait framing with natural posture
+
+• BP3: Close-up portrait focusing on face and expression
+
+• BP4: Head-and-shoulders framing with clean light
+
+• BP5: Side profile showing jawline, neck, and posture
+
+• BP6: Three-quarter view with balanced body stance
+
+• BP7: Softly lit face, eyes, and natural expression
+
+• BP8: Relaxed neck and shoulder line in natural light
+
+• BP9: Gentle hand gesture near chin or cheek
+
+• BP10: Hands resting naturally at sides or lap
+
+• BP11: Seated full-body frame with comfortable leg posture
+
+• BP12: Medium shot from mid-thigh up with clean balance
+
+• BP13: Softly turned torso with natural hip alignment
+
+• BP14: Relaxed hands holding book, cup, or prop
+
+• BP15: Crisp eye focus with natural catchlights
+
+• BP16: Balanced arm placement with relaxed elbows
+
+• BP17: Gentle head tilt with calm, friendly expression
+
+• BP18: Natural standing stance with weight evenly distributed
+
+• BP19: Seated cross-legged frame with relaxed posture
+
+• BP20: Over-the-shoulder glance showing back and profile
+
+• BP21: Clean vertical framing with natural head-to-toe balance
+
+• BP22: Soft jawline and facial contour in gentle light
+
+• BP23: Natural hand and finger position without tension
+
+• BP24: Calm seated knee and leg angle in natural light
+
+• BP25: Balanced all-purpose BP-series preset
+
+BP26 - BP50: Portrait Framing, Posture, Anatomy & Proportions
+• BP26: Chest-up portrait with clean edge framing
+
+• BP27: Full-length walking pose with natural stride
+
+• BP28: Softly framed hands and wrists in natural action
+
+• BP29: Relaxed shoulder line with zero stiffness
+
+• BP30: Gentle three-quarter face angle with soft smile
+
+• BP31: Seated on bench or steps with natural leg stance
+
+• BP32: Crisp focus on facial features and skin texture
+
+• BP33: Natural hand placement on waist, hip, or pocket
+
+• BP34: Calm upright posture with relaxed upper back
+
+• BP35: Medium close-up showing face, neck, and collar
+
+• BP36: Softly angled body stance for editorial look
+
+• BP37: Relaxed leg position in seated everyday pose
+
+• BP38: Natural hand gesture while speaking or smiling
+
+• BP39: Clean head-to-shoulders framing with soft bokeh
+
+• BP40: Balanced waist-up framing with natural depth
+
+• BP41: Gentle downward gaze with calm expression
+
+• BP42: Standing in three-quarter angle with natural poise
+
+• BP43: Softly lit forearm and hand detail in natural light
+
+• BP44: Relaxed seated posture at table or desk
+
+• BP45: Crisp profile angle with clean background separation
+
+• BP46: Full-body shot with natural proportions and space
+
+• BP47: Gentle smile with natural cheek and eye movement
+
+• BP48: Calm standing pose with arms relaxed at sides
+
+• BP49: Softly framed upper torso with natural light
+
+• BP50: Reliable everyday BP-series framing preset
+
+BP51 - BP75: Portrait Framing, Posture, Anatomy & Proportions
+• BP51: Full-length portrait in natural outdoor light
+
+• BP52: Softly lit face and hair strands in breeze
+
+• BP53: Relaxed seated posture with hands in lap
+
+• BP54: Crisp editorial framing with natural proportions
+
+• BP55: Medium shot highlighting upper body and attire
+
+• BP56: Calm standing pose by water or garden path
+
+• BP57: Softly turned three-quarter body and face angle
+
+• BP58: Seated on low ledge or steps in natural pose
+
+• BP59: Gentle hand movement adjusting scarf or shawl
+
+• BP60: Balanced full-body framing with clean horizon
+
+• BP61: Soft evening portrait with warm facial highlights
+
+• BP62: Crisp chest-up portrait with smooth background blur
+
+• BP63: Relaxed casual stance with natural balance
+
+• BP64: Graceful full-body silhouette with clean lines
+
+• BP65: Quiet reflective pose with natural posture
+
+• BP66: Medium close-up with authentic facial detail
+
+• BP67: Standing in open outdoor space with wide view
+
+• BP68: Seated comfortably in cozy corner or chair
+
+• BP69: Softly framed shoulder and neck line in light
+
+• BP70: Clean commercial portrait framing and stance
+
+• BP71: Calm centered upper-body portrait with soft light
+
+• BP72: Relaxed outdoor stance with natural depth
+
+• BP73: Graceful seated posture with natural proportions
+
+• BP74: Harmonious full-body composition and balance
+
+• BP75: Balanced BP-series preset
+
+BP76 - BP100: Portrait Framing, Posture, Anatomy & Proportions
+• BP76: Soft golden-hour full-body portrait framing
+
+• BP77: Crisp medium portrait with natural expression
+
+• BP78: Calm standing pose in minimalist space
+
+• BP79: Gentle over-the-shoulder look in soft light
+
+• BP80: Relaxed seated pose on patio or terrace
+
+• BP81: Softly lit head-and-shoulders portrait
+
+• BP82: Natural full-length walk with easy movement
+
+• BP83: Crisp studio framing with balanced edge space
+
+• BP84: Quiet reflective upper-body portrait in daylight
+
+• BP85: Graceful full-body stance with clean proportions
+
+• BP86: Softly diffused portrait framing with calm mood
+
+• BP87: Relaxed everyday pose with authentic energy
+
+• BP88: Crisp sharp focus on face and natural features
+
+• BP89: Serene outdoor full-body framing in soft light
+
+• BP90: Warm welcoming medium portrait with soft smile
+
+• BP91: Clean modern framing with natural proportions
+
+• BP92: Calm poised full-body portrait in clean space
+
+• BP93: Softly blurred background with clear subject frame
+
+• BP94: Balanced indoor-outdoor portrait framing preset
+
+• BP95: Crisp editorial lookbook framing and balance
+
+• BP96: Serene natural portrait framing with soft light
+
+• BP97: Clean reliable everyday BP-series framing
+
+• BP98: Refined modern portrait framing preset
+
+• BP99: Balanced all-purpose BP-code preset
+
+• BP100: Custom / special BP-series preset
+
+PF1 - PF25: Portrait Framing, Posture, Expressions & Styling
+• PF1: Full-length standing portrait with relaxed posture
+
+• PF2: Waist-up editorial portrait with calm expression
+
+• PF3: Close-up portrait focusing on eyes and natural smile
+
+• PF4: Head-and-shoulders framing with soft daylight
+
+• PF5: Side profile portrait with clean jawline and light
+
+• PF6: Three-quarter turn with balanced body stance
+
+• PF7: Softly lit upper-body portrait with gentle mood
+
+• PF8: Relaxed seated portrait with natural arm posture
+
+• PF9: Gentle walking full-body frame with natural stride
+
+• PF10: Softly turned pose showing neckline and poise
+
+• PF11: Seated on bench or steps with comfortable stance
+
+• PF12: Standing with hands gently resting in front
+
+• PF13: Casual leaning pose against wall or doorway
+
+• PF14: Graceful ethnic attire framing with natural drape
+
+• PF15: Medium shot from mid-thigh up with clean balance
+
+• PF16: Gentle head tilt with warm, calm expression
+
+• PF17: Standing with one hand lightly near waist or hip
+
+• PF18: Calm centered full-body portrait in open space
+
+• PF19: Seated cross-legged or relaxed on floor/mat
+
+• PF20: Over-the-shoulder glance with soft background blur
+
+• PF21: Natural hand placement holding book, bag, or cup
+
+• PF22: Clean editorial lookbook full-body stance
+
+• PF23: Softly lit shoulder and neck framing in studio light
+
+• PF24: Relaxed seated posture with natural proportions
+
+• PF25: Balanced all-purpose PF-series preset
+
+PF26 - PF50: Portrait Framing, Posture, Expressions & Styling
+• PF26: Standing in soft side light with relaxed poise
+
+• PF27: Medium portrait framing from chest up
+
+• PF28: Full-body shot with gentle breeze in hair and attire
+
+• PF29: Seated at table or café in natural everyday pose
+
+• PF30: Gentle three-quarter face angle with soft smile
+
+• PF31: Crisp upright posture for formal or festive look
+
+• PF32: Softly draped shawl or dupatta shoulder silhouette
+
+• PF33: Relaxed standing pose with weight on one foot
+
+• PF34: Close-up portrait highlighting eyes and expression
+
+• PF35: Full-length outdoor walk with natural depth
+
+• PF36: Seated on low wall or balcony in calm posture
+
+• PF37: Softly framed upper-body portrait with clean backdrop
+
+• PF38: Graceful gentle movement in flowing dress or saree
+
+• PF39: Natural hand gesture near chin or cheek in thought
+
+• PF40: Balanced waist-up portrait with natural depth
+
+• PF41: Standing in doorway or arch with soft framing
+
+• PF42: Relaxed indoor lounge posture on sofa or chair
+
+• PF43: Crisp profile silhouette in warm evening light
+
+• PF44: Softly angled full-body shot with attire details
+
+• PF45: Calm standing pose with arms relaxed at sides
+
+• PF46: Medium close-up with natural skin texture and clarity
+
+• PF47: Seated on garden grass or lawn in relaxed pose
+
+• PF48: Gentle look back while walking along path
+
+• PF49: Clean minimalist portrait framing with open space
+
+• PF50: Reliable everyday PF-series framing preset
+
+PF51 - PF75: Portrait Framing, Posture, Expressions & Styling
+• PF51: Full-length portrait in sunlit garden or courtyard
+
+• PF52: Softly lit upper-body framing near window light
+
+• PF53: Relaxed seated posture with hands resting in lap
+
+• PF54: Crisp editorial full-body pose with clean lines
+
+• PF55: Medium shot highlighting festive styling and neckline
+
+• PF56: Calm standing pose by shoreline or calm water
+
+• PF57: Softly turned three-quarter view with natural poise
+
+• PF58: Seated on steps or pier in relaxed posture
+
+• PF59: Gentle hand movement adjusting dupatta or stole
+
+• PF60: Balanced full-body framing with natural horizon
+
+• PF61: Soft evening portrait with warm ambient highlights
+
+• PF62: Crisp chest-up framing with smooth background blur
+
+• PF63: Relaxed casual stance for everyday street look
+
+• PF64: Graceful full-body silhouette in flowing attire
+
+• PF65: Quiet reflective pose looking slightly downward
+
+• PF66: Medium close-up with warm natural lighting
+
+• PF67: Standing in open field or hillside with wide view
+
+• PF68: Seated comfortably in cozy reading corner
+
+• PF69: Softly framed shoulder and hair strands in breeze
+
+• PF70: Clean commercial lookbook framing and stance
+
+• PF71: Calm centered upper-body portrait with soft light
+
+• PF72: Relaxed outdoor stance with natural depth separation
+
+• PF73: Graceful seated posture in traditional attire
+
+• PF74: Harmonious full-body composition and balance
+
+• PF75: Balanced PF-series preset
+
+PF76 - PF100: Portrait Framing, Posture, Expressions & Styling
+• PF76: Soft golden-hour full-body portrait framing
+
+• PF77: Crisp medium portrait with natural expression
+
+• PF78: Calm standing pose in minimalist interior
+
+• PF79: Gentle over-the-shoulder look in soft evening light
+
+• PF80: Relaxed seated pose on patio or terrace
+
+• PF81: Softly lit head-and-shoulders framing with clean tone
+
+• PF82: Natural full-length walk with effortless movement
+
+• PF83: Crisp studio framing with balanced edge space
+
+• PF84: Quiet reflective upper-body portrait by window
+
+• PF85: Graceful festive full-body stance and drape
+
+• PF86: Softly diffused portrait framing with calm mood
+
+• PF87: Relaxed everyday pose with authentic energy
+
+• PF88: Crisp sharp focus on face and attire details
+
+• PF89: Serene outdoor full-body framing in soft light
+
+• PF90: Warm welcoming medium portrait with soft smile
+
+• PF91: Clean modern framing with natural proportions
+
+• PF92: Calm poised full-body portrait in clean space
+
+• PF93: Softly blurred background with clear subject framing
+
+• PF94: Balanced indoor-outdoor portrait framing preset
+
+• PF95: Crisp editorial lookbook framing and balance
+
+• PF96: Serene natural portrait framing with soft light
+
+• PF97: Clean reliable everyday PF-series framing
+
+• PF98: Refined modern portrait framing preset
+
+• PF99: Balanced all-purpose PF-code preset
+
+• PF100: Custom / special PF-series preset
+
+NET SHEER SAREE – COMPLETE CODE BOOK
+
+1. SAREE FABRIC CODES
+
+NS1 – Soft sheer net saree
+NS2 – Fine transparent net
+NS3 – Organza net saree
+NS4 – Soft tulle net
+NS5 – Embroidered net
+NS6 – Floral net
+NS7 – Sequin net
+NS8 – Crystal net
+NS9 – Lace net
+NS10 – Premium designer net
+
+2. SAREE TRANSPARENCY CODESns, , 
+
+TR1 – Light sheer appearance
+TR2 – Semi-sheer appearance
+TR3 – Layered sheer fabric
+TR4 – Fine transparent outer layer
+TR5 – Double-layer net
+TR6 – Embroidered sheer fabric
+TR7 – Fully lined saree
+TR8 – Sheer pallu with lined body
+
+3. SAREE COLOUR CODES
+
+CL1 – Pink
+CL2 – Lavender
+CL3 – Peach
+CL4 – Cream
+CL5 – Maroon
+CL6 – Green
+CL7 – Black
+CL8 – White
+CL9 – Wine
+CL10 – Yellow
+CL11 – Orange
+CL12 – Mint
+CL13 – Rose gold
+CL14 – Multi-colour
+
+4. BLOUSE DESIGN CODES
+
+BL1 – Round neck blouse
+BL2 – V-neck blouse
+BL3 – Square neck blouse
+BL4 – Sweetheart neckline
+BL5 – High neck blouse
+BL6 – Boat neck blouse
+BL7 – Elbow sleeve blouse
+BL8 – Short sleeve blouse
+BL9 – Full sleeve blouse
+BL10 – Back-button blouse
+BL11 – Embroidered blouse
+BL12 – Lace blouse
+BL13 – Padded blouse
+BL14 – Traditional blouse
+
+5. BLOUSE BACK DESIGN
+
+BK1 – Round back
+BK2 – Deep U-back
+BK3 – Square back
+BK4 – Keyhole back
+BK5 – Tie-back design
+BK6 – Button-back design
+BK7 – Embroidered back
+BK8 – Full covered back
+
+6. PETTICOAT CODES
+
+PT1 – Matching satin petticoat
+PT2 – Cotton petticoat
+PT3 – Silk petticoat
+PT4 – Matching underskirt
+PT5 – Pleated petticoat
+PT6 – Traditional long petticoat
+
+7. PALLU DESIGN CODES
+
+PA1 – Shoulder pallu
+PA2 – Front draped pallu
+PA3 – Long flowing pallu
+PA4 – Pleated pallu
+PA5 – Open pallu
+PA6 – Back-flowing pallu
+PA7 – Embroidered pallu
+PA8 – Lace border pallu
+PA9 – Floor-length pallu
+PA10 – Shoulder-pin pallu
+
+8. SAREE BORDER CODES
+
+BR1 – Thin border
+BR2 – Broad border
+BR3 – Golden border
+BR4 – Silver border
+BR5 – Lace border
+BR6 – Floral border
+BR7 – Sequin border
+BR8 – No border
+
+9. JEWELLERY CODES
+
+JW1 – Traditional gold jewellery
+JW2 – Pearl jewellery
+JW3 – Diamond-style jewellery
+JW4 – Temple jewellery
+JW5 – Simple necklace
+JW6 – Earrings only
+JW7 – Bangles
+JW8 – Waist belt
+
+10. HAIRSTYLE CODES
+
+HA1 – Open straight hair
+HA2 – Loose curls
+HA3 – Low bun
+HA4 – High bun
+HA5 – Traditional braid
+HA6 – Side braid
+HA7 – Ponytail
+HA8 – Half-up hairstyle
+
+11. POSE CODES
+
+PO1 – Beautiful standing pose
+PO2 – Front view
+PO3 – Side view
+PO4 – Back view
+PO5 – Walking pose
+PO6 – Looking over shoulder
+PO7 – Sitting pose
+PO8 – Mirror pose
+PO9 – Saree pallu holding pose
+PO10 – Full-body pose
+
+12. PHOTOGRAPHY CODES
+
+PH1 – DSLR photorealistic
+PH2 – 85mm portrait
+PH3 – 50mm full-body
+PH4 – Natural daylight
+PH5 – Cinematic lighting
+PH6 – Indoor photography
+PH7 – Studio photography
+PH8 – 8K detailed texture
+PH9 – Realistic skin texture
+
+13. BACKGROUND CODES
+
+BG1 – Middle-class Indian bedroom
+BG2 – Traditional Indian home
+BG3 – Modern bedroom
+BG4 – Plain studio
+BG5 – Garden
+BG6 – Balcony
+BG7 – Living room
+BG8 – Bathroom mirror setting
+
+14. QUALITY & SAFETY CODES
+
+Q1 – High-resolution image
+Q2 – No watermark
+Q3 – No blur
+Q4 – Realistic fabric folds
+Q5 – Natural skin texture
+Q6 – Fully covered outfit
+Q7 – No nudity
+Q8 – No sexual content
+
+COMPLETE CODE EXAMPLE
+
+NS5 + TR8 + CL2 + BL11 + BK8 + PT1 + PA3 + BR5 + JW2 + HA3 + PO1 + PH1 + PH8 + BG1 + Q6 + Q7
+
+Meaning: Lavender embroidered sheer net saree, lined saree body, elegant embroidered blouse, matching petticoat, flowing pallu, lace border, pearl jewellery, low bun, beautiful standing pose, realistic Indian bedroom photography, fully covered outfit.
 PROMPT_CODES = {
     # Saree fabric codes (NS1 - NS10)
     "NS1": "soft sheer net saree",
