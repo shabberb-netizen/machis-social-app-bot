@@ -1,7 +1,8 @@
+import importlib.util
 import io
 import os
 import re
-import requests
+from pathlib import Path
 from google import genai
 from google.genai import types
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -14,85 +15,62 @@ from telegram.ext import (
     filters,
 )
 
-try:
-    from chat import (
-        CLEAN_PLAIN_TEXT_RULE,
-        IMAGE_PROMPT_INTENT_RE,
-        clean_telegram_text,
-        fetch_daily_news,
-        generate_chat_or_prompt_reply,
-    )
-except Exception as exc:
-    print(f"Warning: chat.py missing ({exc}), using inline fallback.")
+BASE_DIR = Path(__file__).resolve().parent
+RAW_DATA_DIR = BASE_DIR / "raw_data"
 
-    IMAGE_PROMPT_INTENT_RE = re.compile(
-        r"\b(prompt|image|img|wallpaper|poster|photo|saree|sare)\b",
-        re.IGNORECASE,
-    )
-    CLEAN_PLAIN_TEXT_RULE = (
+
+def _load_optional_module(module_name: str, candidates: list[str]):
+    for name in candidates:
+        for base in (BASE_DIR, RAW_DATA_DIR):
+            path = base / name
+            if path.exists() and path.is_file():
+                spec = importlib.util.spec_from_file_location(module_name, path)
+                if spec and spec.loader:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    return mod
+    return None
+
+
+_chat_mod = _load_optional_module("chat_ext", ["chat.py", "Chat.py", "Chat. Py"])
+_model_mod = _load_optional_module("model_ext", ["model.py", "Model.py", "Model. Py"])
+_codes_mod = _load_optional_module(
+    "codes_ext",
+    [
+        "images_prompt_a_to_z.py",
+        "prompt_code.py",
+        "Prompt_code(B).py",
+        "PROMPT_CODES(A_TO_Z).py",
+    ],
+)
+_roleplay_mod = _load_optional_module("roleplay_mode", ["roleplay_mode.py", "roleplay.py"])
+
+IMAGE_PROMPT_INTENT_RE = getattr(
+    _chat_mod,
+    "IMAGE_PROMPT_INTENT_RE",
+    re.compile(r"\b(prompt|image|img|wallpaper|poster|photo|saree|sare)\b", re.IGNORECASE),
+)
+
+CLEAN_PLAIN_TEXT_RULE = getattr(
+    _chat_mod,
+    "CLEAN_PLAIN_TEXT_RULE",
+    (
         " Output plain text only. Never use **, ***, ###, ---, > blockquotes, "
         "or --ar flags. Do not add intros, outros, or roleplay offers."
-    )
+    ),
+)
 
-    def clean_telegram_text(text: str) -> str:
-        text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, flags=re.MULTILINE)
-        text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
-        text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
-        text = text.replace("**", "").replace("__", "")
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        return text.strip()
 
-    def generate_chat_or_prompt_reply(
-        client, model: str, prompt_text: str, state: str, same_copy_rule: str = ""
-    ) -> tuple[str, bool]:
-        wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(prompt_text))
-        is_prompt_mode = state == "prompt_port" or (state == "roleplay" and wants_image_prompt)
-        base = (
-            "Return one clean, ready-to-use AI image generation prompt. "
-            "Treat 'sare' or 'saree' as a traditional Indian saree, not a sci-fi species."
-            if is_prompt_mode
-            else "You are a helpful assistant. Treat 'sare' or 'saree' as an Indian saree."
-        )
-        response = client.models.generate_content(
-            model=model,
-            contents=prompt_text,
-            config=types.GenerateContentConfig(
-                system_instruction=base + same_copy_rule + CLEAN_PLAIN_TEXT_RULE
-            ),
-        )
-        return clean_telegram_text(response.text or "") or "No response generated.", is_prompt_mode
+def clean_telegram_text(text: str) -> str:
+    if _chat_mod and hasattr(_chat_mod, "clean_telegram_text"):
+        return _chat_mod.clean_telegram_text(text)
+    text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
+    text = text.replace("**", "").replace("__", "")
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
-    def fetch_daily_news(
-        client, model: str, news_api_key: str = "", topic: str = "India & world"
-    ) -> str:
-        if client is None:
-            return "News service unavailable."
-        response = client.models.generate_content(
-            model=model,
-            contents=f"Topic: {topic}. Share 5 concise daily news bullets.",
-            config=types.GenerateContentConfig(
-                system_instruction="Summarize into 5 short plain-text bullets." + CLEAN_PLAIN_TEXT_RULE
-            ),
-        )
-        return clean_telegram_text(response.text or "") or "No news available."
-
-try:
-    from images_prompt_a_to_z import expand_prompt_codes as _external_expand
-except Exception as exc:
-    print(f"Warning: images_prompt_a_to_z import failed ({exc}).")
-    _external_expand = None
-
-try:
-    from roleplay_mode import (
-        generate_roleplay_reply,
-        parse_vibe_command,
-        reset_roleplay_history,
-    )
-except Exception as exc:
-    print(f"Warning: roleplay_mode import failed: {exc}")
-    generate_roleplay_reply = None
-    parse_vibe_command = None
-    reset_roleplay_history = lambda _uid: None
 
 TELEGRAM_TOKEN = (
     os.getenv("TELEGRAM_TOKEN")
@@ -104,25 +82,20 @@ GEMINI_API_KEY = (
     or os.getenv("GOOGLE_API_KEY")
     or ""
 ).strip()
-NEWS_API_KEY = os.getenv("NEWS_API_KEY", "").strip()
 
-YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
-YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
-
-TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
-IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
+TEXT_MODEL = (
+    getattr(_model_mod, "TEXT_MODEL", None)
+    or os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")
+).strip()
+IMAGE_MODEL = (
+    getattr(_model_mod, "IMAGE_MODEL", None)
+    or os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002")
+).strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
 user_states: dict[int, str] = {}
 user_last_prompts: dict[int, str] = {}
-
-_FALLBACK_CODE_RE = re.compile(r"\b([A-Z]{1,2}(?:100|[1-9][0-9]?))\b", re.IGNORECASE)
-
-YORESPOT_ROUTE_PATTERN = re.compile(
-    r"\b(swap|swappy|faceswap|face[-\s]?swap|big|large|huge|upscale|hd|4k|high[-\s]?res(?:olution)?|poster|banner|wallpaper|widescreen|panorama|panoramic)\b",
-    re.IGNORECASE,
-)
 
 SAME_COPY_RE = re.compile(
     r"\b(same\s*copy|100\s*%\s*copy|exact\s*copy|identical|image\s*1.*image\s*2|same\s*prompt|lock100)\b",
@@ -136,18 +109,73 @@ SAME_COPY_RULE = (
     "lighting, shadows, background, and framing. No Option 1/Option 2."
 )
 
+_FALLBACK_CODE_RE = re.compile(r"\b([A-Z]{1,2}(?:100|[1-9][0-9]?))\b", re.IGNORECASE)
+
 
 def expand_text(text: str) -> str:
-    if _external_expand is not None:
+    if _codes_mod and hasattr(_codes_mod, "expand_prompt_codes"):
         try:
-            return _external_expand(text)
+            return _codes_mod.expand_prompt_codes(text)
         except Exception as exc:
-            print(f"expand_prompt_codes runtime error: {exc}")
+            print(f"expand_prompt_codes error: {exc}")
     return _FALLBACK_CODE_RE.sub(lambda m: m.group(0).upper(), text)
 
 
-def is_yorespot_prompt(prompt: str) -> bool:
-    return bool(YORESPOT_ROUTE_PATTERN.search(prompt))
+def _extract_image_bytes(resp) -> bytes | None:
+    for cand in getattr(resp, "candidates", None) or []:
+        content = getattr(cand, "content", None)
+        for part in getattr(content, "parts", None) or []:
+            inline = getattr(part, "inline_data", None)
+            data = getattr(inline, "data", None) if inline else None
+            if data:
+                return data
+    return None
+
+
+def generate_image_from_repo_model(prompt: str) -> tuple[bytes | None, str]:
+    # 1. Local/custom hook inside Model. Py (if present)
+    if _model_mod:
+        for fn_name in ("generate_image", "create_image", "generate_image_bytes"):
+            fn = getattr(_model_mod, fn_name, None)
+            if callable(fn):
+                try:
+                    out = fn(prompt, raw_data_dir=RAW_DATA_DIR)
+                except TypeError:
+                    out = fn(prompt)
+                except Exception as exc:
+                    print(f"Model.py {fn_name} error: {exc}")
+                    out = None
+                if isinstance(out, (bytes, bytearray)) and out:
+                    return bytes(out), f"Model.py ({fn_name})"
+
+    # 2. Fallback to Gemini client using model config from Model. Py / env
+    if client is None:
+        return None, "Missing GEMINI_API_KEY and no local image hook in Model.py"
+
+    try:
+        result = client.models.generate_images(
+            model=IMAGE_MODEL,
+            prompt=prompt,
+            config=types.GenerateImagesConfig(number_of_images=1),
+        )
+        if result.generated_images:
+            return result.generated_images[0].image.image_bytes, IMAGE_MODEL
+    except Exception as exc:
+        print(f"generate_images fallback: {exc}")
+
+    try:
+        resp = client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+        )
+        img_bytes = _extract_image_bytes(resp)
+        if img_bytes:
+            return img_bytes, TEXT_MODEL
+    except Exception as exc:
+        print(f"generate_content image fallback error: {exc}")
+
+    return None, IMAGE_MODEL
 
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -160,21 +188,12 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         [InlineKeyboardButton("Prompt Port", callback_data="menu_prompt")],
         [InlineKeyboardButton("Image Creations", callback_data="menu_image")],
         [InlineKeyboardButton("Roleplay", callback_data="menu_roleplay")],
-        [InlineKeyboardButton("Chatting", callback_data="menu_chat")],
+        [InlineKeyboardButton("Gemini AI Chat", callback_data="menu_chat")],
     ]
     await update.message.reply_text(
-        "Welcome! Choose a mode (use /news for daily news):",
+        "Choose a mode:",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
-
-
-async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message:
-        return
-    topic = " ".join(context.args).strip() or "India & world"
-    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-    summary = fetch_daily_news(client, TEXT_MODEL, NEWS_API_KEY, topic)
-    await update.message.reply_text(summary[:4000])
 
 
 async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -186,16 +205,16 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     user_id = query.from_user.id
     data = query.data
 
-    if data == "menu_roleplay":
-        reset_roleplay_history(user_id)
+    if data == "menu_roleplay" and _roleplay_mod and hasattr(_roleplay_mod, "reset_roleplay_history"):
+        _roleplay_mod.reset_roleplay_history(user_id)
 
     mode_map = {
         "menu_prompt": ("prompt_port", "Prompt Port active. Send your prompt or codes."),
         "menu_image": ("image_creator", "Image Creations active. Send an image prompt."),
-        "menu_roleplay": ("roleplay", "Roleplay active. Try vibe: mix | hot | deep | raw"),
-        "menu_chat": ("chatting", "Chatting active. Ask anything."),
+        "menu_roleplay": ("roleplay", "Romantic Roleplay active. Try vibe: mix | hot | deep | soft"),
+        "menu_chat": ("chatting", "Gemini AI Chat active. Ask anything."),
     }
-    state, msg = mode_map.get(data, ("chatting", "Chatting active. Ask anything."))
+    state, msg = mode_map.get(data, ("chatting", "Gemini AI Chat active. Ask anything."))
     user_states[user_id] = state
     await query.edit_message_text(msg)
 
@@ -210,77 +229,21 @@ async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await send_generated_image(update, context, expand_text(raw_prompt))
 
 
-def generate_yorespot_image(prompt: str) -> bytes | None:
-    if not YORESPOT_API_KEY or not YORESPOT_API_URL:
-        return None
-    try:
-        resp = requests.post(
-            YORESPOT_API_URL,
-            headers={
-                "Authorization": f"Bearer {YORESPOT_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={"prompt": prompt},
-            timeout=60,
-        )
-        resp.raise_for_status()
-        if "image/" in resp.headers.get("Content-Type", "").lower():
-            return resp.content
-        data = resp.json()
-        image_url = data.get("image_url") or data.get("url")
-        if image_url:
-            img_resp = requests.get(image_url, timeout=60)
-            img_resp.raise_for_status()
-            return img_resp.content
-    except Exception as exc:
-        print(f"YoReSpot image error: {exc}")
-    return None
-
-
-def generate_gemini_image(prompt: str) -> bytes | None:
-    if client is None:
-        return None
-    try:
-        result = client.models.generate_images(
-            model=IMAGE_MODEL,
-            prompt=prompt,
-            config=types.GenerateImagesConfig(number_of_images=1),
-        )
-        if result.generated_images:
-            return result.generated_images[0].image.image_bytes
-    except Exception as exc:
-        print(f"Gemini image error: {exc}")
-    return None
-
-
-def route_image_generation(prompt: str) -> tuple[bytes | None, str]:
-    if is_yorespot_prompt(prompt):
-        return generate_yorespot_image(prompt), "YoReSpot"
-    return generate_gemini_image(prompt), "Gemini"
-
-
 async def send_generated_image(
     update: Update, context: ContextTypes.DEFAULT_TYPE, prompt: str
 ) -> None:
     if not update.message:
         return
-    use_yorespot = is_yorespot_prompt(prompt)
-    if use_yorespot and (not YORESPOT_API_KEY or not YORESPOT_API_URL):
-        await update.message.reply_text("YORESPOT_API_KEY or YORESPOT_API_URL is missing.")
-        return
-    if not use_yorespot and client is None:
-        await update.message.reply_text("GEMINI_API_KEY is missing.")
-        return
 
     await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="upload_photo")
-    image_bytes, provider = route_image_generation(prompt)
+    image_bytes, used_model = generate_image_from_repo_model(prompt)
     if not image_bytes:
-        await update.message.reply_text(f"Image generation failed via {provider}.")
+        await update.message.reply_text(f"Image generation failed ({used_model}).")
         return
 
     stream = io.BytesIO(image_bytes)
     stream.name = "image.jpg"
-    await update.message.reply_photo(photo=stream, caption=f"Generated via {provider}.")
+    await update.message.reply_photo(photo=stream, caption=f"Generated via {used_model}.")
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -309,8 +272,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             await send_generated_image(update, context, effective_input)
             return
 
-        if current_state == "roleplay" and parse_vibe_command is not None:
-            vibe = parse_vibe_command(user_id, raw_text)
+        if current_state == "roleplay" and _roleplay_mod and hasattr(_roleplay_mod, "parse_vibe_command"):
+            vibe = _roleplay_mod.parse_vibe_command(user_id, raw_text)
             if vibe:
                 await update.message.reply_text(f"Roleplay vibe set to: {vibe}")
                 return
@@ -319,11 +282,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         if (
             current_state == "roleplay"
             and not wants_image_prompt
-            and generate_roleplay_reply is not None
+            and _roleplay_mod
+            and hasattr(_roleplay_mod, "generate_roleplay_reply")
             and client is not None
         ):
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-            reply = generate_roleplay_reply(
+            reply = _roleplay_mod.generate_roleplay_reply(
                 client,
                 TEXT_MODEL,
                 user_id,
@@ -339,13 +303,22 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             return
 
         await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-        reply_text, is_prompt_mode = generate_chat_or_prompt_reply(
-            client,
-            TEXT_MODEL,
-            effective_input,
-            current_state,
-            same_copy_rule=SAME_COPY_RULE if wants_same_copy else "",
+        is_prompt_mode = current_state == "prompt_port" or (
+            current_state == "roleplay" and wants_image_prompt
         )
+        system_instruction = (
+            "Return one clean, ready-to-use AI image generation prompt. "
+            "Treat 'sare' or 'saree' as a traditional Indian saree, not a sci-fi species."
+            if is_prompt_mode
+            else "You are Gemini AI, a helpful and natural chat assistant. Treat 'sare' or 'saree' as an Indian saree."
+        ) + (SAME_COPY_RULE if wants_same_copy else "") + CLEAN_PLAIN_TEXT_RULE
+
+        response = client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=effective_input,
+            config=types.GenerateContentConfig(system_instruction=system_instruction),
+        )
+        reply_text = clean_telegram_text(response.text or "") or "No response generated."
         if is_prompt_mode:
             user_last_prompts[user_id] = reply_text
         await update.message.reply_text(reply_text[:4000])
@@ -367,7 +340,6 @@ def main() -> None:
 
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
-    app.add_handler(CommandHandler("news", news_command))
     app.add_handler(CommandHandler("img", img_command))
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
