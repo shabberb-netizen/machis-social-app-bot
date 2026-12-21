@@ -24,7 +24,6 @@ def expand_prompt_codes(text: str) -> str:
     )
     import re
     PROMPT_CODES = {
-
 • L1: Soft natural daylight with gentle shadows
 
 • L2: Warm golden hour sunlight with soft glow
