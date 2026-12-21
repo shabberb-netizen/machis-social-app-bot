@@ -91,7 +91,7 @@ def generate_yorespot_image(prompt: str) -> bytes | None:
             timeout=60,
         )
 
- try:
+   try:
         resp = requests.post(
             YORESPOT_API_URL,
             headers={
