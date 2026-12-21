@@ -207,7 +207,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     if not BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN missing in Railway Variables!")
+        raise RuntimeError("TELEGRAM_BOT_TOKEN missing in Railway Variables!")
     print(f"Starting bot... TEXT_MODEL={TEXT_MODEL}, IMAGE_MODEL={IMAGE_MODEL}")
     app = ApplicationBuilder().token(BOT_TOKEN).build()
 
