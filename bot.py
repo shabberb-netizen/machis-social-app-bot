@@ -76,7 +76,7 @@ def is_image_request(text: str) -> bool:
     return any(word in lowered for word in IMAGE_KEYWORDS)
 
   
-     def generate_yorespot_image(prompt: str) -> bytes | None:
+def generate_yorespot_image(prompt: str) -> bytes | None:
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
         return None
 
