@@ -28,13 +28,13 @@ GEMINI_API_KEY = (
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 
-TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
 IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-# User state dictionaries for roleplay &amp; prompt port
-user_states = {}  # user_id -&gt; state string ("roleplay", "image_creator", "prompt_port")
+# User state dictionaries for roleplay, image_creator & prompt_port
+user_states = {}  # user_id -> state string
 
 # Keywords that route image generation to YoReSpot (big / swappy pictures)
 YORESPOT_ROUTE_PATTERN = re.compile(
@@ -43,12 +43,12 @@ YORESPOT_ROUTE_PATTERN = re.compile(
 )
 
 
-def is_yorespot_prompt(prompt: str) -&gt; bool:
+def is_yorespot_prompt(prompt: str) -> bool:
     """Return True if the image prompt should route to YoReSpot (big/swappy pictures)."""
     return bool(YORESPOT_ROUTE_PATTERN.search(prompt))
 
 
-async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -&gt; None:
+async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message:
         return
 
@@ -65,7 +65,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -&gt
     )
 
 
-async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -&gt; None:
+async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
@@ -92,17 +92,17 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -&
         )
 
 
-async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -&gt; None:
+async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message:
         return
     prompt = " ".join(context.args).strip()
     if not prompt:
-        await update.message.reply_text("Usage: /img &lt;prompt&gt;")
+        await update.message.reply_text("Usage: /img <prompt>")
         return
     await send_generated_image(update, context, prompt)
 
 
-def generate_yorespot_image(prompt: str) -&gt; bytes | None:
+def generate_yorespot_image(prompt: str) -> bytes | None:
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
         return None
     try:
@@ -130,7 +130,7 @@ def generate_yorespot_image(prompt: str) -&gt; bytes | None:
     return None
 
 
-def generate_gemini_image(prompt: str) -&gt; bytes | None:
+def generate_gemini_image(prompt: str) -> bytes | None:
     if client is None:
         return None
     try:
@@ -146,7 +146,7 @@ def generate_gemini_image(prompt: str) -&gt; bytes | None:
     return None
 
 
-def route_image_generation(prompt: str) -&gt; tuple[bytes | None, str]:
+def route_image_generation(prompt: str) -> tuple[bytes | None, str]:
     """Route image generation to YoReSpot (big/swappy) or Gemini (normal)."""
     if is_yorespot_prompt(prompt):
         return generate_yorespot_image(prompt), "YoReSpot"
@@ -155,7 +155,7 @@ def route_image_generation(prompt: str) -&gt; tuple[bytes | None, str]:
 
 async def send_generated_image(
     update: Update, context: ContextTypes.DEFAULT_TYPE, prompt: str
-) -&gt; None:
+) -> None:
     use_yorespot = is_yorespot_prompt(prompt)
     if use_yorespot and (not YORESPOT_API_KEY or not YORESPOT_API_URL):
         await update.message.reply_text("YORESPOT_API_KEY or YORESPOT_API_URL is not set.")
@@ -185,7 +185,7 @@ async def send_generated_image(
 
 async def handle_chat_gemini(
     update: Update, context: ContextTypes.DEFAULT_TYPE, user_text: str, state: str
-) -&gt; None:
+) -> None:
     if client is None:
         await update.message.reply_text("GEMINI_API_KEY is not set.")
         return
@@ -218,7 +218,7 @@ async def handle_chat_gemini(
     await update.message.reply_text(reply_text)
 
 
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -&gt; None:
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
 
@@ -230,19 +230,16 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -&g
     current_state = user_states.get(user_id, "roleplay")
 
     try:
-        # Main flow routing:
-        # 1. Image Creator mode -&gt; route to YoReSpot (big/swappy) or Gemini (normal)
         if current_state == "image_creator":
             await send_generated_image(update, context, user_text)
             return
 
-        # 2. Chatting modes (roleplay, prompt_port, default) -&gt; Google Gemini
         await handle_chat_gemini(update, context, user_text, current_state)
     except Exception as exc:
         await update.message.reply_text(f"An error occurred: {str(exc)[:300]}")
 
 
-def main() -&gt; None:
+def main() -> None:
     if not TELEGRAM_TOKEN:
         raise RuntimeError("TELEGRAM_TOKEN missing")
 
@@ -250,7 +247,7 @@ def main() -&gt; None:
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("img", img_command))
     app.add_handler(CallbackQueryHandler(button_callback))
-    app.add_handler(MessageHandler(filters.TEXT &amp; ~filters.COMMAND, handle_message))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
     print("Bot is running...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
@@ -258,4 +255,3 @@ def main() -&gt; None:
 
 if __name__ == "__main__":
     main()
-
