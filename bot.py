@@ -75,19 +75,21 @@ def is_image_request(text: str) -> bool:
         return True
     return any(word in lowered for word in IMAGE_KEYWORDS)
 
-
-def generate_yorespot_image(prompt: str) -> bytes | None:
   
-       if not YORESPOT_API_KEY or not YORESPOT_API_URL:
+     def generate_yorespot_image(prompt: str) -> bytes | None:
+    if not YORESPOT_API_KEY or not YORESPOT_API_URL:
         return None
-           
- try:
-        resp = requests.post(
-      # यह गलत है (method पास हो रहा है):
-# files={"image": buf.read}
 
-# सही (अगर ज़रूरत हो तो):
-# files={"image": ("input.jpg", buf.getvalue(), "image/jpeg")}
+    try:
+        resp = requests.post(
+            YORESPOT_API_URL,
+            headers={
+                "Authorization": f"Bearer {YORESPOT_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={"prompt": prompt},
+            timeout=60,
+        )
 
  try:
         resp = requests.post(
