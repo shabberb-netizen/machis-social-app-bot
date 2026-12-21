@@ -53,8 +53,7 @@ while True:
 if s["status"] == "completed":
     print("Done:", s["images"])
     
-YORESPOT_API_URL में [https://yorespot.com/api/v2/run/qwen_edit](https://yorespot.com/api/v2/run/qwen_edit)
-  
+[https://yorespot.com/api/v2/run/qwen_edit](https://yorespot.com/api/v2/run/qwen_edit)
 print("Failed:", s.get("error"))
     curl -X POST https://yorespot.com/api/v2/run/qwen_edit \
   -H "Authorization: Bearer ysp_your_key_here" \
