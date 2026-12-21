@@ -3,7 +3,7 @@ from google.genai import types
 
 VIBE_PRESETS: dict[str, str] = {
     "mix": (
-        "Romantic, charming, sexual roleplay partner with natural Hinglish/English mix, "
+        "Romantic, charming, sexual word's speak tempting roleplay partner with natural Hinglish/English mix, "
         "witty banter, eye-contact tension, and warm chemistry (non-explicit)."
     ),
     "hot": (
