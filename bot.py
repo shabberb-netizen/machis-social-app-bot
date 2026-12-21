@@ -10,10 +10,20 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
+import os
+
+TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
+IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
+
+
+def get_model_config() -> dict:
+    return {
+        "text_model": TEXT_MODEL,
+        "image_model": IMAGE_MODEL,
+    }
 
 from bing_image_creator import generate_image_bytes, to_telegram_photo
 from chat import CLEAN_PLAIN_TEXT_RULE, clean_telegram_text, generate_chat_reply
-from model import get_model_config
 from prompt_code import expand_prompt_codes
 from roleplay import generate_roleplay_reply, parse_vibe_command, reset_roleplay_history
 
