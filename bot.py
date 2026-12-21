@@ -26,7 +26,7 @@ GEMINI_API_KEY = (
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 
-TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
+TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
 
 SYSTEM_INSTRUCTION = (
     "You are Machis, a helpful and witty Telegram assistant. "
