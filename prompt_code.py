@@ -23,6 +23,7 @@ def expand_prompt_codes(text: str) -> str:
         text,
     )
 L1 - L25: Lighting, Shadows & Color Tones
+
 • L1: Soft natural daylight with gentle shadows
 
 • L2: Warm golden hour sunlight with soft glow
