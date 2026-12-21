@@ -74,6 +74,46 @@ CLEAN_PLAIN_TEXT_RULE = (
     "or --ar flags. Do not add intros, outros, or roleplay offers."
 )
 
+from roleplay_mode import (
+    generate_roleplay_reply,
+    parse_vibe_command,
+    reset_roleplay_history,
+)
+    if data == "menu_roleplay":
+        reset_roleplay_history(user_id)
+        
+        if current_state == "image_creator":
+            await send_generated_image(update, context, effective_input)
+            return
+
+        if current_state == "roleplay":
+            vibe = parse_vibe_command(user_id, raw_text)
+            if vibe:
+                await update.message.reply_text(f"Roleplay vibe set to: {vibe}")
+                return
+
+            wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(effective_input))
+            if not wants_image_prompt:
+                reply_text = generate_roleplay_reply(
+                    client,
+                    TEXT_MODEL,
+                    user_id,
+                    effective_input,
+                    same_copy_rule=SAME_COPY_RULE if wants_same_copy else "",
+                    clean_rule=CLEAN_PLAIN_TEXT_RULE,
+                )
+                await update.message.reply_text(clean_telegram_text(reply_text)[:4000])
+                return
+
+        await handle_chat_gemini(
+            update,
+            context,
+            effective_input,
+            current_state,
+            user_id,
+            wants_same_copy,
+        )
+
 
 def expand_text(text: str) -> str:
     if _external_expand is not None:
