@@ -12,7 +12,11 @@ from telegram.ext import (
     filters,
 )
 
-TELEGRAM_TOKEN =os.getenv("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4")
+TELEGRAM_TOKEN = (
+    os.getenv("9266176312:AAFtObMTyUL5VYLIvpOrlabP3IKL38vSaX4") 
+    or os.getenv("TELEGRAM_BOT_TOKEN")
+    or ""
+).strip()
 GEMINI_API_KEY = (
     os.getenv("GEMINI_API_KEY")
     or os.getenv("GOOGLE_API_KEY")
@@ -22,8 +26,7 @@ GEMINI_API_KEY = (
 YORESPOT_API_KEY = os.getenv("YORESPOT_API_KEY", "").strip()
 YORESPOT_API_URL = os.getenv("YORESPOT_API_URL", "").strip()
 
-TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
-IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip()
+TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
 
 SYSTEM_INSTRUCTION = (
     "You are Machis, a helpful and witty Telegram assistant. "
@@ -54,7 +57,7 @@ def clean_image_prompt(text: str) -> str:
     return text
 
 
-def try_yorespot_image(prompt: str) -> bytes | None:
+def generate_yorespot_image(prompt: str) -> bytes | None:
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
         return None
 
@@ -66,7 +69,7 @@ def try_yorespot_image(prompt: str) -> bytes | None:
                 "Content-Type": "application/json",
             },
             json={"prompt": prompt},
-            timeout=45,
+            timeout=60,
         )
         resp.raise_for_status()
 
@@ -77,58 +80,32 @@ def try_yorespot_image(prompt: str) -> bytes | None:
         data = resp.json()
         image_url = data.get("image_url") or data.get("url")
         if image_url:
-            img_resp = requests.get(image_url, timeout=45)
+            img_resp = requests.get(image_url, timeout=60)
             img_resp.raise_for_status()
             return img_resp.content
     except Exception as exc:
-        print(f"YoReSpot image failed: {exc}")
+        print(f"YoReSpot image error: {exc}")
 
     return None
 
 
-def extract_gemini_image_bytes(response) -> bytes | None:
-    candidates = getattr(response, "candidates", None) or []
-    for cand in candidates:
-        content = getattr(cand, "content", None)
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
-            inline_data = getattr(part, "inline_data", None)
-            data = getattr(inline_data, "data", None) if inline_data else None
-            if data:
-                return data
-    return None
+async def send_yorespot_image(update: Update, context: ContextTypes.DEFAULT_TYPE, prompt: str) -> None:
+    if not YORESPOT_API_KEY or not YORESPOT_API_URL:
+        await update.message.reply_text("YORESPOT_API_KEY या YORESPOT_API_URL सेट नहीं है।")
+        return
 
-
-async def send_generated_image(update: Update, context: ContextTypes.DEFAULT_TYPE, prompt: str) -> None:
     await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="upload_photo")
-
-    image_bytes = try_yorespot_image(prompt)
-    source_label = "YoReSpot"
+    image_bytes = generate_yorespot_image(prompt)
 
     if not image_bytes:
-        if client is None:
-            await update.message.reply_text("GEMINI_API_KEY सेट नहीं है, इसलिए इमेज नहीं बन पाई।")
-            return
-
-        source_label = "Gemini"
-        response = client.models.generate_content(
-            model=IMAGE_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_modalities=["IMAGE"],
-            ),
-        )
-        image_bytes = extract_gemini_image_bytes(response)
-
-    if not image_bytes:
-        await update.message.reply_text("माफ़ कीजिए, अभी इमेज नहीं बन पाई। कृपया दोबारा कोशिश करें।")
+        await update.message.reply_text("YoReSpot से इमेज नहीं बन पाई, कृपया थोड़ी देर बाद कोशिश करें।")
         return
 
     image_stream = io.BytesIO(image_bytes)
-    image_stream.name = "generated.jpg"
+    image_stream.name = "yorespot.jpg"
     await update.message.reply_photo(
         photo=image_stream,
-        caption=f"यह रही आपकी इमेज ({source_label})।",
+        caption="यह रही आपकी इमेज (YoReSpot)।",
     )
 
 
@@ -137,8 +114,8 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
     await update.message.reply_text(
         "नमस्ते! मैं Machis हूँ।\n"
-        "• सामान्य सवालों के लिए सीधे मैसेज भेजें।\n"
-        "• इमेज बनाने के लिए लिखें: 'cute puppy image' या '/img cute puppy'"
+        "• AI चैटिंग (Gemini): सीधे मैसेज भेजें।\n"
+        "• इमेज (YoReSpot): '/img cute puppy' या 'cute puppy image' लिखें।"
     )
 
 
@@ -151,9 +128,9 @@ async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     try:
-        await send_generated_image(update, context, prompt)
+        await send_yorespot_image(update, context, prompt)
     except Exception as exc:
-        await update.message.reply_text(f"इमेज बनाते समय त्रुटि आई: {str(exc)[:300]}")
+        await update.message.reply_text(f"इमेज भेजते समय त्रुटि आई: {str(exc)[:300]}")
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -167,7 +144,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     try:
         if is_image_request(user_text):
             prompt = clean_image_prompt(user_text)
-            await send_generated_image(update, context, prompt)
+            await send_yorespot_image(update, context, prompt)
             return
 
         if client is None:
@@ -198,7 +175,8 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 
 def main() -> None:
     if not TELEGRAM_TOKEN:
-       raise RuntimeError("TELEGRAM_TOKEN (या TELEGRAM_BOT_TOKEN) सेट करना ज़रूरी है!")
+        raise RuntimeError("TELEGRAM_TOKEN (या TELEGRAM_BOT_TOKEN) सेट करना ज़रूरी है!")
+
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("img", img_command))
@@ -209,5 +187,5 @@ def main() -> None:
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
-if __name__ == "__main__":main()
-
+if __name__ == "__main__":
+    main()
