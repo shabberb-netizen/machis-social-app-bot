@@ -36,7 +36,7 @@ HEADERS = {"Authorization": f"Bearer {API_KEY}"}
 r = requests.post(
     "https://yorespot.com/api/v2/run/qwen_edit",
     headers=HEADERS,
-    files={"image": open("input.jpg", "rb")},
+    files={"image": open},
     data={"prompt": "your prompt here", "website": "yoursite.com"},
 )
 job = r.json()
