@@ -1,65 +1,54 @@
 import re
-import requests
 from google.genai import types
 
 try:
     from chat import (
         CLEAN_PLAIN_TEXT_RULE,
-        IMAGE_PROMPT_INTENT_RE,
         clean_telegram_text,
-        fetch_daily_news,
-        generate_chat_or_prompt_reply,
+        generate_chat_reply,
     )
 except Exception as exc:
-    print(f"Warning: chat.py import failed ({exc}). Using fallback.")
+    print(f"Warning: chat import failed ({exc}), using inline fallback.")
 
-    IMAGE_PROMPT_INTENT_RE = re.compile(
-        r"\b(prompt|image|img|wallpaper|poster|photo|saree|sare)\b",
-        re.IGNORECASE,
-    )
     CLEAN_PLAIN_TEXT_RULE = (
-        " Output plain text only. Never use **, ***, ###, ---, > blockquotes, "
-        "or --ar flags. Do not add intros, outros, or roleplay offers."
+        " Output plain text only. Never use **, ***, ###, ---, > blockquotes, or --ar flags."
     )
 
     def clean_telegram_text(text: str) -> str:
-        text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, flags=re.MULTILINE)
+        text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
         text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
         text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
         text = text.replace("**", "").replace("__", "")
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
 
-    def generate_chat_or_prompt_reply(
-        client, model: str, prompt_text: str, state: str, same_copy_rule: str = ""
-    ) -> tuple[str, bool]:
-        wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(prompt_text))
-        is_prompt_mode = state == "prompt_port" or (state == "roleplay" and wants_image_prompt)
-        base = (
-            "Return one clean, ready-to-use AI image generation prompt. "
-            "Treat 'sare' or 'saree' as a traditional Indian saree, not a sci-fi species."
-            if is_prompt_mode
-            else "You are a helpful assistant. Treat 'sare' or 'saree' as an Indian saree."
-        )
-        response = client.models.generate_content(
-            model=model,
-            contents=prompt_text,
-            config=types.GenerateContentConfig(
-                system_instruction=base + same_copy_rule + CLEAN_PLAIN_TEXT_RULE
-            ),
-        )
-        return clean_telegram_text(response.text or "") or "No response generated.", is_prompt_mode
-
-    def fetch_daily_news(
-        client, model: str, news_api_key: str = "", topic: str = "India & world"
+    def generate_chat_reply(
+        client, model: str, prompt_text: str, mode: str, extra_rule: str = ""
     ) -> str:
         if client is None:
-            return "News service unavailable."
-        response = client.models.generate_content(
+            return "GEMINI_API_KEY missing."
+        if mode == "prompt_port":
+            sys_inst = (
+                "Output one clean, ready-to-use image generation prompt. "
+                "Treat 'sare' or 'saree' as a traditional Indian saree."
+                + extra_rule
+                + CLEAN_PLAIN_TEXT_RULE
+            )
+        elif mode == "image_edit":
+            sys_inst = (
+                "Output one concise image-editing instruction preserving subject identity."
+                + extra_rule
+                + CLEAN_PLAIN_TEXT_RULE
+            )
+        else:
+            sys_inst = (
+                "You are a helpful AI chat assistant."
+                + extra_rule
+                + CLEAN_PLAIN_TEXT_RULE
+            )
+        resp = client.models.generate_content(
             model=model,
-            contents=f"Topic: {topic}. Share 5 concise daily news bullets.",
-            config=types.GenerateContentConfig(
-                system_instruction="Summarize into 5 short plain-text bullets." + CLEAN_PLAIN_TEXT_RULE
-            ),
+            contents=prompt_text,
+            config=types.GenerateContentConfig(system_instruction=sys_inst),
         )
-        return clean_telegram_text(response.text or "") or "No news available."
+        return clean_telegram_text(resp.text or "") or "No response generated."
