@@ -4,15 +4,22 @@ import re
 import requests
 from google import genai
 from google.genai import types
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     ApplicationBuilder,
+    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
-    CallbackQueryHandler,
     filters,
 )
+
+# Safe import for prompt_code.py so bot still boots if file is incomplete
+try:
+    from prompt_code import expand_prompt_codes as _external_expand
+except Exception as exc:
+    print(f"Warning: prompt_code.py import issue ({exc}). Using fallback expander.")
+    _external_expand = None
 
 TELEGRAM_TOKEN = (
     os.getenv("TELEGRAM_TOKEN")
@@ -33,18 +40,45 @@ IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-# User state dictionaries for roleplay, image_creator & prompt_port
-user_states = {}  # user_id -> state string
+user_states: dict[int, str] = {}
 
-# Keywords that route image generation to YoReSpot (big / swappy pictures)
+_FALLBACK_CODE_RE = re.compile(r"\b([A-Z](?:100|[1-9][0-9]?))\b", re.IGNORECASE)
+
 YORESPOT_ROUTE_PATTERN = re.compile(
     r"\b(swap|swappy|faceswap|face[-\s]?swap|big|large|huge|upscale|hd|4k|high[-\s]?res(?:olution)?|poster|banner|wallpaper|widescreen|panorama|panoramic)\b",
     re.IGNORECASE,
 )
 
+IMAGE_PROMPT_INTENT_RE = re.compile(
+    r"\b(prompt|image|img|wallpaper|poster|photo|saree|sare)\b",
+    re.IGNORECASE,
+)
+
+CLEAN_PLAIN_TEXT_RULE = (
+    " Output plain text only. Never use **, ***, ###, ---, > blockquotes, "
+    "or --ar flags. Do not add intros, outros, or roleplay offers."
+)
+
+
+def expand_text(text: str) -> str:
+    if _external_expand is not None:
+        try:
+            return _external_expand(text)
+        except Exception as exc:
+            print(f"expand_prompt_codes runtime error: {exc}")
+    return _FALLBACK_CODE_RE.sub(lambda m: m.group(0).upper(), text)
+
+
+def clean_telegram_text(text: str) -> str:
+    text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
+    text = text.replace("**", "").replace("__", "")
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
 
 def is_yorespot_prompt(prompt: str) -> bool:
-    """Return True if the image prompt should route to YoReSpot (big/swappy pictures)."""
     return bool(YORESPOT_ROUTE_PATTERN.search(prompt))
 
 
@@ -52,54 +86,53 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if not update.message:
         return
 
-    keyboard = [
-        [InlineKeyboardButton("🎭 Roleplay", callback_data="menu_roleplay")],
-        [InlineKeyboardButton("🎨 Image Creator", callback_data="menu_image")],
-        [InlineKeyboardButton("📦 Prompt Port", callback_data="menu_prompt_port")],
-    ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
+    user_id = update.effective_user.id
+    user_states.setdefault(user_id, "chatting")
 
+    keyboard = [
+        [InlineKeyboardButton("Prompt Port", callback_data="menu_prompt")],
+        [InlineKeyboardButton("Image Creations", callback_data="menu_image")],
+        [InlineKeyboardButton("Roleplay", callback_data="menu_roleplay")],
+        [InlineKeyboardButton("Chatting", callback_data="menu_chat")],
+    ]
     await update.message.reply_text(
-        "Welcome! Please select an option from the menu below:",
-        reply_markup=reply_markup,
+        "Welcome! Choose a mode:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
 async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
+    if not query:
+        return
     await query.answer()
-    user_id = query.from_user.id
 
+    user_id = query.from_user.id
     data = query.data
-    if data == "menu_roleplay":
-        user_states[user_id] = "roleplay"
-        await query.edit_message_text(
-            "🎭 **Roleplay Mode Activated**\n\n"
-            "Send me a character or scenario description, and let's begin our roleplay session!"
-        )
-    elif data == "menu_image":
-        user_states[user_id] = "image_creator"
-        await query.edit_message_text(
-            "🎨 **Image Creator Activated**\n\n"
-            "Send me a prompt or description of the image you want to create "
-            "(normal images use Gemini; big/swappy pictures route to YoReSpot)."
-        )
-    elif data == "menu_prompt_port":
-        user_states[user_id] = "prompt_port"
-        await query.edit_message_text(
-            "📦 **Prompt Port Activated**\n\n"
-            "Send your prompt or code snippet to port, optimize, or format it."
-        )
+
+    mode_map = {
+        "menu_prompt": ("prompt_port", "Prompt Port active. Send your prompt or idea."),
+        "menu_image": ("image_creator", "Image Creations active. Send an image prompt."),
+        "menu_roleplay": ("roleplay", "Roleplay active. Send a character or scene."),
+        "menu_chat": ("chatting", "Chatting active. Ask anything."),
+    }
+
+    state, msg = mode_map.get(
+        data, ("chatting", "Chatting active. Ask anything.")
+    )
+    user_states[user_id] = state
+    await query.edit_message_text(msg)
 
 
 async def img_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message:
         return
-    prompt = " ".join(context.args).strip()
-    if not prompt:
+    raw_prompt = " ".join(context.args).strip()
+    if not raw_prompt:
         await update.message.reply_text("Usage: /img <prompt>")
         return
-    await send_generated_image(update, context, prompt)
+    expanded_prompt = expand_text(raw_prompt)
+    await send_generated_image(update, context, expanded_prompt)
 
 
 def generate_yorespot_image(prompt: str) -> bytes | None:
@@ -116,8 +149,7 @@ def generate_yorespot_image(prompt: str) -> bytes | None:
             timeout=60,
         )
         resp.raise_for_status()
-        content_type = resp.headers.get("Content-Type", "").lower()
-        if "image/" in content_type:
+        if "image/" in resp.headers.get("Content-Type", "").lower():
             return resp.content
         data = resp.json()
         image_url = data.get("image_url") or data.get("url")
@@ -147,7 +179,6 @@ def generate_gemini_image(prompt: str) -> bytes | None:
 
 
 def route_image_generation(prompt: str) -> tuple[bytes | None, str]:
-    """Route image generation to YoReSpot (big/swappy) or Gemini (normal)."""
     if is_yorespot_prompt(prompt):
         return generate_yorespot_image(prompt), "YoReSpot"
     return generate_gemini_image(prompt), "Gemini"
@@ -156,12 +187,15 @@ def route_image_generation(prompt: str) -> tuple[bytes | None, str]:
 async def send_generated_image(
     update: Update, context: ContextTypes.DEFAULT_TYPE, prompt: str
 ) -> None:
+    if not update.message:
+        return
+
     use_yorespot = is_yorespot_prompt(prompt)
     if use_yorespot and (not YORESPOT_API_KEY or not YORESPOT_API_URL):
-        await update.message.reply_text("YORESPOT_API_KEY or YORESPOT_API_URL is not set.")
+        await update.message.reply_text("YORESPOT_API_KEY or YORESPOT_API_URL is missing.")
         return
     if not use_yorespot and client is None:
-        await update.message.reply_text("GEMINI_API_KEY is not set.")
+        await update.message.reply_text("GEMINI_API_KEY is missing.")
         return
 
     await context.bot.send_chat_action(
@@ -170,73 +204,88 @@ async def send_generated_image(
     image_bytes, provider = route_image_generation(prompt)
 
     if not image_bytes:
-        await update.message.reply_text(
-            f"Failed to generate image via {provider}. Please try again later."
-        )
+        await update.message.reply_text(f"Image generation failed via {provider}.")
         return
 
     image_stream = io.BytesIO(image_bytes)
     image_stream.name = "image.jpg"
     await update.message.reply_photo(
         photo=image_stream,
-        caption=f"Here is your generated image (via {provider}).",
+        caption=f"Generated via {provider}.",
     )
 
 
 async def handle_chat_gemini(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, user_text: str, state: str
+    update: Update, context: ContextTypes.DEFAULT_TYPE, expanded_text: str, state: str
 ) -> None:
+    if not update.message:
+        return
     if client is None:
-        await update.message.reply_text("GEMINI_API_KEY is not set.")
+        await update.message.reply_text("GEMINI_API_KEY is missing.")
         return
 
     await context.bot.send_chat_action(
         chat_id=update.effective_chat.id, action="typing"
     )
 
-    if state == "roleplay":
+    wants_image_prompt = bool(IMAGE_PROMPT_INTENT_RE.search(expanded_text))
+
+    if state == "prompt_port" or (state == "roleplay" and wants_image_prompt):
         system_instruction = (
-            "You are an engaging roleplay partner. Stay in character and respond "
-            "creatively to the user's scenarios."
+            "Return one clean, ready-to-use AI image generation prompt. "
+            "Treat 'sare' or 'saree' as a traditional Indian saree, not a sci-fi species."
+            + CLEAN_PLAIN_TEXT_RULE
         )
-    elif state == "prompt_port":
+    elif state == "roleplay":
         system_instruction = (
-            "You are a prompt engineering and porting assistant. Help the user "
-            "format, optimize, and port prompts across platforms."
+            "Stay in character and reply concisely as a roleplay partner."
+            + CLEAN_PLAIN_TEXT_RULE
         )
     else:
-        system_instruction = "You are a helpful assistant."
+        system_instruction = (
+            "You are a helpful assistant. Treat 'sare' or 'saree' as an Indian saree."
+            + CLEAN_PLAIN_TEXT_RULE
+        )
 
     response = client.models.generate_content(
         model=TEXT_MODEL,
-        contents=user_text,
+        contents=expanded_text,
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
         ),
     )
-    reply_text = (response.text or "").strip() or "No response generated."
-    await update.message.reply_text(reply_text)
+    reply_text = clean_telegram_text(response.text or "") or "No response generated."
+    await update.message.reply_text(reply_text[:4000])
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not update.message or not update.message.text:
         return
 
-    user_text = update.message.text.strip()
-    if not user_text:
+    raw_text = update.message.text.strip()
+    if not raw_text:
         return
 
+    expanded_text = expand_text(raw_text)
     user_id = update.effective_user.id
-    current_state = user_states.get(user_id, "roleplay")
+    current_state = user_states.get(user_id, "chatting")
 
     try:
         if current_state == "image_creator":
-            await send_generated_image(update, context, user_text)
+            await send_generated_image(update, context, expanded_text)
             return
 
-        await handle_chat_gemini(update, context, user_text, current_state)
+        await handle_chat_gemini(update, context, expanded_text, current_state)
     except Exception as exc:
-        await update.message.reply_text(f"An error occurred: {str(exc)[:300]}")
+        await update.message.reply_text(f"Error: {str(exc)[:300]}")
+
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    err = context.error
+    if err and "Conflict" in str(err):
+        print("Polling conflict: another bot instance is using TELEGRAM_TOKEN.")
+        return
+    print(f"Bot error: {err}")
 
 
 def main() -> None:
@@ -248,9 +297,10 @@ def main() -> None:
     app.add_handler(CommandHandler("img", img_command))
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_error_handler(error_handler)
 
     print("Bot is running...")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 
 if __name__ == "__main__":
