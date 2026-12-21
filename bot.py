@@ -77,6 +77,7 @@ def is_image_request(text: str) -> bool:
 
 
 def generate_yorespot_image(prompt: str) -> bytes | None:
+  
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
       # यह गलत है (method पास हो रहा है):
 # files={"image": buf.read}
