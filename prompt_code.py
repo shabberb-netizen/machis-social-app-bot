@@ -22,7 +22,8 @@ def expand_prompt_codes(text: str) -> str:
         lambda m: ALL_CODES.get(m.group(0).upper(), m.group(0)),
         text,
     )
-L1 - L25: Lighting, Shadows & Color Tones
+    import re
+    PROMPT_CODES = {
 
 • L1: Soft natural daylight with gentle shadows
 
