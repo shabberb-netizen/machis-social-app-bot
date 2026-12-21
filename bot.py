@@ -54,10 +54,6 @@ if s["status"] == "completed":
     print("Done:", s["images"])
 
 print("Failed:", s.get("error"))
-    curl -X POST https://yorespot.com/api/v2/run/qwen_edit \
-  -H "Authorization: Bearer ysp_your_key_here" \
-  -F "prompt=change the hair color to blonde" \
-  -F "image=@source_image.png"
 
 SYSTEM_INSTRUCTION = (
     "You are Machis, a helpful and witty Telegram assistant. "
