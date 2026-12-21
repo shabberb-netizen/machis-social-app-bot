@@ -177,6 +177,7 @@ L51 - L75: Lighting, Shadows & Color Tones
 • L75: Rich cultural festive warm lighting
 
 L76 - L100: Lighting, Shadows & Color Tones
+
 • L76: Soft pearl and ivory light tones
 
 • L77: Dynamic motion freeze with sharp subject light
@@ -228,6 +229,7 @@ L76 - L100: Lighting, Shadows & Color Tones
 • L100: Custom / special lighting, shadow, or color preset
 
 M1 - M25: Moods, Atmosphere & Finishes
+
 • M1: Calm peaceful mood with soft natural light
 
 • M2: Warm golden hour mood with inviting glow
@@ -279,6 +281,7 @@ M1 - M25: Moods, Atmosphere & Finishes
 • M25: Balanced all-purpose M-series mood preset
 
 M26 - M50: Moods, Atmosphere & Finishes
+
 • M26: Sun-drenched summer mood with bright warmth
 
 • M27: Soft rain-kissed evening mood with reflections
@@ -330,6 +333,7 @@ M26 - M50: Moods, Atmosphere & Finishes
 • M50: Reliable everyday portrait mood preset
 
 M51 - M75: Moods, Atmosphere & Finishes
+
 • M51: Warm honey and bronze glow mood
 
 • M52: Deep night starlight mood, quiet and cool
@@ -381,6 +385,7 @@ M51 - M75: Moods, Atmosphere & Finishes
 • M75: Balanced M-series atmosphere preset
 
 M76 - M100: Moods, Atmosphere & Finishes
+
 • M76: Soft pearl and cream light finish
 
 • M77: Crisp studio beauty light mood
@@ -432,6 +437,7 @@ M76 - M100: Moods, Atmosphere & Finishes
 • M100: Custom / special mood, atmosphere, or finish preset
 
 N1 - N25: Nature, Outdoors & Environments
+
 • N1: Lush green park with mature trees and soft light
 
 • N2: Sunny sandy beach with gentle ocean waves
@@ -483,6 +489,7 @@ N1 - N25: Nature, Outdoors & Environments
 • N25: Calm pond with lily pads and surrounding greenery
 
 N26 - N50: Nature, Outdoors & Environments
+
 • N26: Wide valley view with soft atmospheric haze
 
 • N27: Softly lit evening promenade by water
@@ -534,6 +541,7 @@ N26 - N50: Nature, Outdoors & Environments
 • N50: Balanced all-purpose N-series nature preset
 
 N51 - N75: Nature, Outdoors & Environments
+
 • N51: Sunlit glasshouse with climbing plants and shadows
 
 • N52: Quiet riverbank with soft natural reeds
@@ -585,6 +593,7 @@ N51 - N75: Nature, Outdoors & Environments
 • N75: Balanced N-series outdoor preset
 
 N76 - N100: Nature, Outdoors & Environments
+
 • N76: Warm golden-hour light across natural scenery
 
 • N77: Serene evening twilight over water or hills
@@ -636,6 +645,7 @@ N76 - N100: Nature, Outdoors & Environments
 • N100: Custom / special nature or outdoor preset
 
 WF1 - WF25: Women Framing, Posture, Silhouette & Styling
+
 • WF1: Full-length standing portrait with natural posture
 
 • WF2: Waist-up editorial framing with relaxed shoulders
@@ -687,6 +697,7 @@ WF1 - WF25: Women Framing, Posture, Silhouette & Styling
 • WF25: Balanced all-purpose WF-series framing preset
 
 WF26 - WF50: Women Framing, Posture, Silhouette & Styling
+
 • WF26: Standing in soft side light with relaxed stance
 
 • WF27: Medium portrait framing from chest up
@@ -738,6 +749,7 @@ WF26 - WF50: Women Framing, Posture, Silhouette & Styling
 • WF50: Reliable everyday WF-series framing preset
 
 WF51 - WF75: Women Framing, Posture, Silhouette & Styling
+
 • WF51: Full-length portrait in sunlit garden or courtyard
 
 • WF52: Softly lit upper-body framing near window light
@@ -789,6 +801,7 @@ WF51 - WF75: Women Framing, Posture, Silhouette & Styling
 • WF75: Balanced WF-series preset
 
 WF76 - WF100: Women Framing, Posture, Silhouette & Styling
+
 • WF76: Soft golden-hour full-body portrait framing
 
 • WF77: Crisp medium portrait with natural expression
@@ -840,6 +853,7 @@ WF76 - WF100: Women Framing, Posture, Silhouette & Styling
 • WF100: Custom / special women framing, posture, or silhouette preset
 
 BP1 - BP25: Portrait Framing, Posture, Anatomy & Proportions
+
 • BP1: Full-body standing frame with balanced proportions
 
 • BP2: Waist-up portrait framing with natural posture
@@ -942,6 +956,7 @@ BP26 - BP50: Portrait Framing, Posture, Anatomy & Proportions
 • BP50: Reliable everyday BP-series framing preset
 
 BP51 - BP75: Portrait Framing, Posture, Anatomy & Proportions
+
 • BP51: Full-length portrait in natural outdoor light
 
 • BP52: Softly lit face and hair strands in breeze
@@ -993,6 +1008,7 @@ BP51 - BP75: Portrait Framing, Posture, Anatomy & Proportions
 • BP75: Balanced BP-series preset
 
 BP76 - BP100: Portrait Framing, Posture, Anatomy & Proportions
+
 • BP76: Soft golden-hour full-body portrait framing
 
 • BP77: Crisp medium portrait with natural expression
@@ -1044,6 +1060,7 @@ BP76 - BP100: Portrait Framing, Posture, Anatomy & Proportions
 • BP100: Custom / special BP-series preset
 
 PF1 - PF25: Portrait Framing, Posture, Expressions & Styling
+
 • PF1: Full-length standing portrait with relaxed posture
 
 • PF2: Waist-up editorial portrait with calm expression
@@ -1095,6 +1112,7 @@ PF1 - PF25: Portrait Framing, Posture, Expressions & Styling
 • PF25: Balanced all-purpose PF-series preset
 
 PF26 - PF50: Portrait Framing, Posture, Expressions & Styling
+
 • PF26: Standing in soft side light with relaxed poise
 
 • PF27: Medium portrait framing from chest up
@@ -1146,6 +1164,7 @@ PF26 - PF50: Portrait Framing, Posture, Expressions & Styling
 • PF50: Reliable everyday PF-series framing preset
 
 PF51 - PF75: Portrait Framing, Posture, Expressions & Styling
+
 • PF51: Full-length portrait in sunlit garden or courtyard
 
 • PF52: Softly lit upper-body framing near window light
@@ -1197,6 +1216,7 @@ PF51 - PF75: Portrait Framing, Posture, Expressions & Styling
 • PF75: Balanced PF-series preset
 
 PF76 - PF100: Portrait Framing, Posture, Expressions & Styling
+
 • PF76: Soft golden-hour full-body portrait framing
 
 • PF77: Crisp medium portrait with natural expression
