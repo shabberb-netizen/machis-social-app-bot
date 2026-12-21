@@ -52,8 +52,10 @@ while True:
 # 3. Use the result
 if s["status"] == "completed":
     print("Done:", s["images"])
-else:
-    print("Failed:", s.get("error"))
+    
+YORESPOT_API_URL में [https://yorespot.com/api/v2/run/qwen_edit](https://yorespot.com/api/v2/run/qwen_edit)
+  
+print("Failed:", s.get("error"))
     curl -X POST https://yorespot.com/api/v2/run/qwen_edit \
   -H "Authorization: Bearer ysp_your_key_here" \
   -F "prompt=change the hair color to blonde" \
