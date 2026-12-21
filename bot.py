@@ -214,5 +214,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":main()
-    print("ENV KEYS:", [k for k in os.environ.keys() if "TOKEN" in k or "GEMINI" in k or "KEY" in k])
 
