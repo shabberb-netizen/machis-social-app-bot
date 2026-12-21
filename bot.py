@@ -90,17 +90,6 @@ def generate_yorespot_image(prompt: str) -> bytes | None:
             json={"prompt": prompt},
             timeout=60,
         )
-
-    try:
-        resp = requests.post(
-            YORESPOT_API_URL,
-            headers={
-                "Authorization": f"Bearer {YORESPOT_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={"prompt": prompt},
-            timeout=60,
-        )
         resp.raise_for_status()
 
         content_type = resp.headers.get("Content-Type", "").lower()
