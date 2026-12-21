@@ -76,14 +76,6 @@ def is_image_request(text: str) -> bool:
     return any(word in lowered for word in IMAGE_KEYWORDS)
 
 
-def clean_image_prompt(text: str) -> str:
-    lowered = text.lower().strip()
-    BytesIO ("img:", "image:", "draw:"):
-        if lowered.startswith(prefix):
-            return text[len(prefix):].strip() or text
-    return text
-
-
 def generate_yorespot_image(prompt: str) -> bytes | None:
     if not YORESPOT_API_KEY or not YORESPOT_API_URL:
         return None
