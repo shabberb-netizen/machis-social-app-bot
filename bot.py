@@ -365,11 +365,11 @@ def main():
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(CommandHandler("code", code_cmd))
+    app.add_handler(CommandHandler("prompt", prompt_cmd))  # <-- yahan
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
     app.run_polling(drop_pending_updates=True)
-
 
 if __name__ == "__main__":
     main()
