@@ -16,7 +16,6 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
-
 from roleplay import (
     DEFAULT_BOT_NAME,
     DEFAULT_VIBE,
