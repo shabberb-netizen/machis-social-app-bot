@@ -144,14 +144,6 @@ def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str
         return f"Connection mein thodi dikkat aayi: {exc}"
 
 
-async def _maybe_send_voice(update: Update, text: str):
-    uid = update.effective_user.id
-    if not USER_VOICE.get(uid, False) or not update.message:
-        return
-    spoken = re.sub(r"[^\w\s\u0900-\u097F.,!?'-]", " ", text)
-    spoken = re.sub(r"\s+", " ", spoken).strip()[:450]
-    if not spoken:
-        return
     try:
         from gtts import gTTS
 
@@ -210,8 +202,7 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Hey... main Ruby hoon. Seedha baat karo ya commands use karo:\n"
         "/roleplay <msg> - Ruby mode\n"
-        "/vibe <deep|romantic|care|flirty> - Mood/tone badlo\n"
-        "/voice <on|off> - Voice note replies\n"
+        "/vibe <deep|romantic|OPEN-MINDED|SEXY WORDS|care|flirty> - Mood/tone badlo\n"
         "/chat <msg> - Normal assistant chat\n"
         "/reset - Memory clear\n"
         "/code <text> - Prompt codes\n"
@@ -250,22 +241,6 @@ async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"Ruby ka mood set ho gaya: {raw}")
 
 
-async def voice_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    uid = update.effective_user.id
-    arg = (" ".join(context.args)).strip().lower()
-    if arg in {"on", "1", "true", "yes"}:
-        USER_VOICE[uid] = True
-        await update.message.reply_text("Voice replies ON.")
-    elif arg in {"off", "0", "false", "no"}:
-        USER_VOICE[uid] = False
-        await update.message.reply_text("Voice replies OFF.")
-    else:
-        cur = "ON" if USER_VOICE.get(uid, False) else "OFF"
-        await update.message.reply_text(f"Voice replies abhi {cur} hain. Use /voice on ya /voice off.")
-
-
 async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
@@ -292,7 +267,7 @@ async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text("Example: /code NS5 with L1 and Z1")
+        await update.message.reply_text("Example: /code NS5 with A1 and Z1")
         return
     await update.message.reply_text(expand_codes(text)[:4000])
 
@@ -355,19 +330,17 @@ def main():
         raise RuntimeError("TELEGRAM_BOT_TOKEN or BOT_TOKEN missing in Railway Variables!")
 
     logger.info("Starting Ruby bot... TEXT_MODEL=%s IMAGE_MODEL=%s", TEXT_MODEL, IMAGE_MODEL)
-    app = ApplicationBuilder().token(BOT_TOKEN).build()
-    app.add_error_handler(error_handler)
+    app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
-    app.add_handler(CommandHandler("vibe", vibe_cmd))
-    app.add_handler(CommandHandler("voice", voice_cmd))
+    app.add_handler(CommandHandler("vibe", vibe_cmd))l
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(CommandHandler("code", code_cmd))
     app.add_handler(CommandHandler("prompt", prompt_cmd))  # <-- yahan
     app.add_handler(CommandHandler("img", img_cmd))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
+    app.add_handler(MessageHandler(text_handler))
   
     app.run_polling(drop_pending_updates=True)
 
