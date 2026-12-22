@@ -69,7 +69,7 @@ def clean_text(text: str) -> str:
     return text.strip()
 
 
-# --- Prompt Codes ---
+# --- Prompt Codes (ONLY prompt_codes.json, NO Gemini) ---
 _CODES_FILE = Path(__file__).with_name("prompt_codes.json")
 FALLBACK_CODES = {
     "L1": "Soft natural daylight with gentle shadows",
@@ -81,6 +81,8 @@ FALLBACK_CODES = {
     "W1": "walking toward camera",
 }
 
+_CODE_RE = re.compile(r"\b([A-Z]{1,3}(?:100|[1-9][0-9]?))\b", re.IGNORECASE)
+
 
 def _load_codes() -> dict[str, str]:
     codes = dict(FALLBACK_CODES)
@@ -89,20 +91,72 @@ def _load_codes() -> dict[str, str]:
             raw = json.loads(_CODES_FILE.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 for k, v in raw.items():
-                    codes[str(k).strip().upper()] = str(v).strip()
+                    key = str(k).strip().upper()
+                    val = str(v).strip()
+                    if key and val:
+                        codes[key] = val
+                logger.info("Loaded %d codes from %s", len(codes), _CODES_FILE.name)
         except Exception as exc:
             logger.warning("prompt_codes.json load error: %s", exc)
     return codes
 
 
 ALL_CODES = _load_codes()
-_CODE_RE = re.compile(r"\b([A-Z]{1,2}(?:100|[1-9][0-9]?))\b", re.IGNORECASE)
+
+
+def reload_codes() -> dict[str, str]:
+    global ALL_CODES
+    ALL_CODES = _load_codes()
+    return ALL_CODES
+
+
+def extract_codes_only(raw_text: str) -> tuple[list[tuple[str, str]], list[str], str]:
+    """
+    Sirf prompt_codes.json ke codes nikalta hai aur unse prompt banata hai.
+    Koi Gemini call nahi hota.
+    """
+    if not raw_text:
+        return [], [], ""
+
+    seen: set[str] = set()
+    matched: list[tuple[str, str]] = []
+    unknown: list[str] = []
+
+    for m in _CODE_RE.finditer(raw_text):
+        code = m.group(1).upper()
+        if code in ALL_CODES:
+            if code not in seen:
+                seen.add(code)
+                matched.append((code, ALL_CODES[code]))
+        elif code not in unknown:
+            unknown.append(code)
+
+    merged_prompt = ", ".join(desc for _, desc in matched).strip()
+    return matched, unknown, merged_prompt
 
 
 def expand_codes(text: str) -> str:
     if not text:
         return ""
     return _CODE_RE.sub(lambda m: ALL_CODES.get(m.group(0).upper(), m.group(0)), text)
+
+
+def format_code_prompt_output(raw_text: str) -> str:
+    matched, unknown, merged_prompt = extract_codes_only(raw_text)
+    if not matched:
+        msg = "prompt_codes.json mein koi matching code nahi mila."
+        if unknown:
+            msg += f"\nUnknown codes: {', '.join(unknown)}"
+        msg += "\nExample: /prompt NS5 L2 Z1"
+        return msg
+
+    lines = [
+        f"Codes: {', '.join(c for c, _ in matched)}",
+        f"Prompt: {merged_prompt}",
+    ]
+    if unknown:
+        lines.append(f"Ignored (not in JSON): {', '.join(unknown)}")
+    return "\n".join(lines)
 
 
 # --- User State ---
@@ -189,16 +243,6 @@ def _generate_image_bytes(final_prompt: str) -> bytes | None:
     return None
 
 
-async def _generate_prompt_text(update: Update, raw: str) -> str:
-    expanded = expand_codes(raw)
-    system_inst = (
-        "You are a concise prompt writer. Expand the user's idea into one rich, "
-        "clear image-generation prompt (lighting, camera angle, framing, mood, "
-        "clean non-explicit styling). Output plain text only."
-    )
-    return await _call_gemini_safe(update, expanded, system_inst, 0.8)
-
-
 async def _send_roleplay_reply(update: Update, uid: int, text: str):
     if not update.message:
         return
@@ -252,12 +296,13 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Hey... main Ruby hoon. Modes aur commands:\n"
         "/roleplay <msg> - Ruby roleplay mode\n"
-        "/prompt <idea> - Prompt mode + prompt banao\n"
+        "/prompt <codes> - Sirf prompt_codes.json se prompt banao\n"
+        "/reloadcodes - prompt_codes.json reload karo\n"
         "/chat <msg> - Normal assistant chat mode\n"
         "/vibe <deep|romantic|care|flirty|bold> - Mood/tone badlo\n"
         "/lang <auto|hinglish|hindi|telugu|english> - Language lock\n"
         "/code <text> - Prompt codes expand karo\n"
-        "/img <prompt> - Image generation\n"
+        "/img <codes/prompt> - Image generation\n"
         "/rubyimg - Ruby ki reference photo\n"
         "/reset - Memory clear"
     )
@@ -317,10 +362,18 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "prompt"
     raw = " ".join(context.args).strip()
     if not raw:
-        await update.message.reply_text("Prompt mode ON. Idea bhejo ya /roleplay se wapas aao.")
+        await update.message.reply_text(
+            "Prompt mode ON (JSON-only). Codes bhejo (e.g. NS5 L2 Z1) ya /roleplay se wapas aao."
+        )
         return
-    created = await _generate_prompt_text(update, raw)
-    await update.message.reply_text(created[:4000])
+    await update.message.reply_text(format_code_prompt_output(raw)[:4000])
+
+
+async def reloadcodes_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    codes = reload_codes()
+    await update.message.reply_text(f"prompt_codes.json reloaded ({len(codes)} codes).")
 
 
 async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -355,13 +408,14 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     raw_prompt = " ".join(context.args).strip()
     if not raw_prompt:
-        await update.message.reply_text("Example: /img warm portrait L2")
+        await update.message.reply_text("Example: /img NS5 L2 Z1")
         return
     if client is None:
         await update.message.reply_text("GEMINI_API_KEY missing hai.")
         return
 
-    final_prompt = expand_codes(raw_prompt)
+    _, _, merged = extract_codes_only(raw_prompt)
+    final_prompt = merged or expand_codes(raw_prompt)
     try:
         img_bytes = await _run_with_action(
             update,
@@ -409,15 +463,24 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not text:
         return
 
+    text_lower = text.lower()
+    if text_lower == "prompt":
+        USER_MODE[uid] = "prompt"
+        await update.message.reply_text("Prompt mode ON (JSON-only). Codes bhejo.")
+        return
+
     mode = USER_MODE.get(uid, "roleplay")
+    if mode == "prompt" or re.search(r"\b(creat(e)?\s+prompt|prompt\s+creat(e)?)\b", text_lower):
+        USER_MODE[uid] = "prompt"
+        await update.message.reply_text(format_code_prompt_output(text)[:4000])
+        return
+
     if mode == "chat":
         reply = await _call_gemini_safe(update, text, "You are a clear, helpful assistant.", 0.6)
         await update.message.reply_text(reply[:4000])
-    elif mode == "prompt":
-        created = await _generate_prompt_text(update, text)
-        await update.message.reply_text(created[:4000])
-    else:
-        await _send_roleplay_reply(update, uid, text)
+        return
+
+    await _send_roleplay_reply(update, uid, text)
 
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
@@ -443,6 +506,7 @@ def main():
     app.add_handler(CommandHandler("vibe", vibe_cmd))
     app.add_handler(CommandHandler("lang", lang_cmd))
     app.add_handler(CommandHandler("prompt", prompt_cmd))
+    app.add_handler(CommandHandler("reloadcodes", reloadcodes_cmd))
     app.add_handler(CommandHandler("code", code_cmd))
     app.add_handler(CommandHandler("rubyimg", rubyimg_cmd))
     app.add_handler(CommandHandler("img", img_cmd))
