@@ -162,19 +162,6 @@ def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str
         return f"Connection mein thodi dikkat aayi: {exc}"
 
 
-    try:
-        from gtts import gTTS
-
-        lang = "hi" if re.search(r"[\u0900-\u097F]|\b(main|tum|mera|kya|hai|hoon|jao|aao|pyar|jaan)\b", spoken, re.I) else "en"
-        buf = io.BytesIO()
-        gTTS(text=spoken, lang=lang).write_to_fp(buf)
-        buf.seek(0)
-        buf.name = "ruby_voice.mp3"
-        await update.message.reply_voice(voice=buf)
-    except Exception as exc:
-        logger.warning("Voice send failed: %s", exc)
-
-
 async def _send_roleplay_reply(update: Update, uid: int, text: str):
     if not update.message:
         return
