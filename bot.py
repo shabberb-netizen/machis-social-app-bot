@@ -55,6 +55,23 @@ CLEAN_PLAIN_TEXT_RULE = (
 )
 
 
+async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    raw = " ".join(context.args).strip()
+    if not raw:
+        await update.message.reply_text("Example: /prompt Ruby saree golden hour portrait")
+        return
+
+    expanded = expand_codes(raw)
+    system_inst = (
+        "You are a concise prompt writer. Expand the user's idea into one rich, "
+        "clear image-generation prompt (lighting, camera angle, framing, mood, "
+        "clean non-explicit styling). Output plain text only."
+    )
+    created = _ask_gemini(expanded, system_inst, temperature=0.8)
+    await update.message.reply_text(created[:4000])
+
 def clean_text(text: str) -> str:
     text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
     text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
