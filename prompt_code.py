@@ -2,7 +2,7 @@ import json
 import re
 from pathlib import Path
 
-_DATA_FILE = Path(__file__).with_name("prompt_codes.json")
+_DATA_FILE = Path(__file__).with_name("prompt_codes.py")
 
 FALLBACK_CODES: dict[str, str] = {
     "L1": "Soft natural daylight with gentle shadows",
