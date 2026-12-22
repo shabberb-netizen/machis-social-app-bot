@@ -69,13 +69,6 @@ def clean_text(text: str) -> str:
 # --- Prompt Codes ---
 _CODES_FILE = Path(__file__).with_name("prompt_codes.json")
 FALLBACK_CODES = {
-    "L1": "Soft natural daylight with gentle shadows",
-    "L2": "Warm golden hour sunlight with soft glow",
-    "NS1": "soft sheer net saree",
-    "NS5": "embroidered net saree",
-    "Z1": "full-body wide frame",
-    "Y1": "mountain pose",
-    "W1": "walking toward camera",
 }
 
 
