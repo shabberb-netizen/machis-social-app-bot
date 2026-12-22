@@ -9,66 +9,17 @@ from pathlib import Path
 
 from google import genai
 from google.genai import types
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
 from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
     ApplicationBuilder,
+    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
     filters,
 )
-
-async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    uid = update.effective_user.id
-    text = (update.message.text or "").strip()
-    if not text:
-        return
-
-    text_lower = text.lower()
-    if text_lower == "prompt":
-        USER_MODE[uid] = "prompt"
-        await update.message.reply_text(
-            "Prompt mode ON (JSON codes only). Codes bhejo (e.g. NS5 L2 Z1) ya /roleplay se baat karo."
-        )
-        return
-
-    if text_lower in {"roleplay", "ruby", "exit", "back"}:
-        USER_MODE[uid] = "roleplay"
-        await _send_roleplay_reply(update, uid, "Hey Ruby")
-        return
-
-    matched, _, _ = extract_codes_only(text)
-    mode = USER_MODE.get(uid, "roleplay")
-
-    # Agar user ne JSON code bheja ya /prompt mode mein code request ki
-    if matched or (
-        mode == "prompt"
-        and re.search(r"\b(code|codes|prompt|ns\d+|l\d+|z\d+|y\d+|w\d+)\b", text_lower)
-    ):
-        USER_MODE[uid] = "prompt"
-        await update.message.reply_text(format_code_prompt_output(text)[:4000])
-        return
-
-    # Agar prompt mode mein plain text/words aayein to roleplay mein wapas switch karein
-    if mode == "prompt":
-        USER_MODE[uid] = "roleplay"
-        await update.message.reply_text(
-            "JSON code nahi mila, isliye Ruby roleplay mein wapas aa gayi. (Codes ke liye /prompt NS5 L2 Z1)"
-        )
-        await _send_roleplay_reply(update, uid, text)
-        return
-
-    if mode == "chat":
-        reply = await _call_gemini_safe(update, text, "You are a clear, helpful assistant.", 0.6)
-        await update.message.reply_text(reply[:4000])
-        return
-
-    await _send_roleplay_reply(update, uid, text)
-
 
 from roleplay import (
     DEFAULT_BOT_NAME,
@@ -108,6 +59,7 @@ CLEAN_PLAIN_TEXT_RULE = (
 )
 
 GEMINI_TIMEOUT_SEC = 25.0
+SUPPORTED_LANGS = ("auto", "hinglish", "hindi", "telugu", "english")
 
 
 def clean_text(text: str) -> str:
@@ -161,17 +113,11 @@ def reload_codes() -> dict[str, str]:
 
 
 def extract_codes_only(raw_text: str) -> tuple[list[tuple[str, str]], list[str], str]:
-    """
-    Sirf prompt_codes.json ke codes nikalta hai aur unse prompt banata hai.
-    Koi Gemini call nahi hota.
-    """
     if not raw_text:
         return [], [], ""
-
     seen: set[str] = set()
     matched: list[tuple[str, str]] = []
     unknown: list[str] = []
-
     for m in _CODE_RE.finditer(raw_text):
         code = m.group(1).upper()
         if code in ALL_CODES:
@@ -180,7 +126,6 @@ def extract_codes_only(raw_text: str) -> tuple[list[tuple[str, str]], list[str],
                 matched.append((code, ALL_CODES[code]))
         elif code not in unknown:
             unknown.append(code)
-
     merged_prompt = ", ".join(desc for _, desc in matched).strip()
     return matched, unknown, merged_prompt
 
@@ -199,7 +144,6 @@ def format_code_prompt_output(raw_text: str) -> str:
             msg += f"\nUnknown codes: {', '.join(unknown)}"
         msg += "\nExample: /prompt NS5 L2 Z1"
         return msg
-
     lines = [
         f"Codes: {', '.join(c for c, _ in matched)}",
         f"Prompt: {merged_prompt}",
@@ -209,14 +153,44 @@ def format_code_prompt_output(raw_text: str) -> str:
     return "\n".join(lines)
 
 
-# --- User State ---
-USER_MODE: dict[int, str] = {}       # roleplay | prompt | chat
+# --- User State (Default: direct normal "chat") ---
+USER_MODE: dict[int, str] = {}       # chat | roleplay | prompt
 USER_NAME: dict[int, str] = {}
 USER_VIBE: dict[int, str] = {}
 USER_TONE: dict[int, str] = {}
 USER_LANG: dict[int, str] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
 USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
+    mode = USER_MODE.get(uid, "chat")
+    lang = USER_LANG.get(uid, "auto")
+
+    def m_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if mode == key else text
+
+    def l_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if lang == key else text
+
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(m_label("chat", "Chat"), callback_data="mode:chat"),
+                InlineKeyboardButton(m_label("roleplay", "Roleplay"), callback_data="mode:roleplay"),
+                InlineKeyboardButton(m_label("prompt", "Prompt (JSON)"), callback_data="mode:prompt"),
+            ],
+            [
+                InlineKeyboardButton(l_label("auto", "Auto"), callback_data="lang:auto"),
+                InlineKeyboardButton(l_label("hinglish", "Hinglish"), callback_data="lang:hinglish"),
+                InlineKeyboardButton(l_label("hindi", "Hindi"), callback_data="lang:hindi"),
+            ],
+            [
+                InlineKeyboardButton(l_label("telugu", "Telugu"), callback_data="lang:telugu"),
+                InlineKeyboardButton(l_label("english", "English"), callback_data="lang:english"),
+            ],
+        ]
+    )
 
 
 async def _run_with_action(update: Update, action: ChatAction, coro):
@@ -293,6 +267,15 @@ def _generate_image_bytes(final_prompt: str) -> bytes | None:
     return None
 
 
+async def _send_chat_reply(update: Update, uid: int, text: str):
+    if not update.message:
+        return
+    lang = USER_LANG.get(uid, "auto")
+    sys_inst = f"You are a clear, helpful assistant. Preferred language mode: {lang}."
+    reply = await _call_gemini_safe(update, text, sys_inst, 0.65)
+    await update.message.reply_text(reply[:4000])
+
+
 async def _send_roleplay_reply(update: Update, uid: int, text: str):
     if not update.message:
         return
@@ -334,28 +317,78 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         await update.message.reply_text(reply[:4000])
 
 
-# --- Command Handlers ---
+# --- Command & Callback Handlers ---
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
     uid = update.effective_user.id
-    USER_MODE[uid] = "roleplay"
-    USER_NAME.setdefault(uid, DEFAULT_BOT_NAME)
-    USER_TONE.setdefault(uid, "romantic")
+    USER_MODE.setdefault(uid, "chat")
     USER_LANG.setdefault(uid, "auto")
     await update.message.reply_text(
-        "Hey... main Ruby hoon. Modes aur commands:\n"
-        "/roleplay <msg> - Ruby roleplay mode\n"
-        "/prompt <codes> - Sirf prompt_codes.json se prompt banao\n"
-        "/reloadcodes - prompt_codes.json reload karo\n"
-        "/chat <msg> - Normal assistant chat mode\n"
-        "/vibe <deep|romantic|care|flirty|bold> - Mood/tone badlo\n"
-        "/lang <auto|hinglish|hindi|telugu|english> - Language lock\n"
-        "/code <text> - Prompt codes expand karo\n"
-        "/img <codes/prompt> - Image generation\n"
-        "/rubyimg - Ruby ki reference photo\n"
-        "/reset - Memory clear"
+        "Direct chat ON hai. Neeche se Mode ya Language change karein:\n"
+        "/options - Mode & Language buttons\n"
+        "/chat <msg> - Normal chat\n"
+        "/roleplay <msg> - Ruby roleplay\n"
+        "/prompt <codes> - JSON codes prompt\n"
+        "/lang <auto|hinglish|hindi|telugu|english>\n"
+        "/vibe <deep|romantic|care|flirty|bold>\n"
+        "/reloadcodes - Reload prompt_codes.json\n"
+        "/img <codes/prompt> - Image\n"
+        "/reset - Reset memory",
+        reply_markup=build_options_keyboard(uid),
     )
+
+
+async def options_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    mode = USER_MODE.get(uid, "chat")
+    lang = USER_LANG.get(uid, "auto")
+    await update.message.reply_text(
+        f"Current Mode: {mode} | Language: {lang}",
+        reply_markup=build_options_keyboard(uid),
+    )
+
+
+async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    await query.answer()
+    uid = query.from_user.id
+    data = query.data
+
+    if data.startswith("mode:"):
+        mode = data.split(":", 1)[1]
+        if mode in {"chat", "roleplay", "prompt"}:
+            USER_MODE[uid] = mode
+    elif data.startswith("lang:"):
+        lang = data.split(":", 1)[1]
+        if lang in SUPPORTED_LANGS:
+            USER_LANG[uid] = lang
+
+    mode = USER_MODE.get(uid, "chat")
+    lang = USER_LANG.get(uid, "auto")
+    try:
+        await query.edit_message_text(
+            f"Current Mode: {mode} | Language: {lang}",
+            reply_markup=build_options_keyboard(uid),
+        )
+    except Exception:
+        pass
+
+
+async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    USER_MODE[uid] = "chat"
+    text = " ".join(context.args).strip()
+    if not text:
+        await update.message.reply_text("Direct chat mode ON.")
+        return
+    await _send_chat_reply(update, uid, text)
 
 
 async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -365,7 +398,7 @@ async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "roleplay"
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text("Roleplay mode ON. Ruby yahin hai... bolo?")
+        await update.message.reply_text("Roleplay mode ON. Ruby yahin hai.")
         return
     await _send_roleplay_reply(update, uid, text)
 
@@ -386,7 +419,7 @@ async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         USER_VIBE[uid] = raw
     USER_MODE[uid] = "roleplay"
     ROLEPLAY_HIST[uid] = []
-    await update.message.reply_text(f"Ruby ka mood set ho gaya: {raw}")
+    await update.message.reply_text(f"Roleplay mood set: {raw}")
 
 
 async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -394,11 +427,11 @@ async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     uid = update.effective_user.id
     choice = (" ".join(context.args)).strip().lower()
-    allowed = {"auto", "hinglish", "hindi", "telugu", "english"}
-    if choice not in allowed:
+    if choice not in SUPPORTED_LANGS:
         cur = USER_LANG.get(uid, "auto")
         await update.message.reply_text(
-            f"Current language: {cur}\nUse: /lang auto | hinglish | hindi | telugu | english"
+            f"Current language: {cur}\nUse: /lang auto | hinglish | hindi | telugu | english",
+            reply_markup=build_options_keyboard(uid),
         )
         return
     USER_LANG[uid] = choice
@@ -412,9 +445,7 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "prompt"
     raw = " ".join(context.args).strip()
     if not raw:
-        await update.message.reply_text(
-            "Prompt mode ON (JSON-only). Codes bhejo (e.g. NS5 L2 Z1) ya /roleplay se wapas aao."
-        )
+        await update.message.reply_text("Prompt mode ON (JSON codes only). E.g. /prompt NS5 L2 Z1")
         return
     await update.message.reply_text(format_code_prompt_output(raw)[:4000])
 
@@ -431,26 +462,9 @@ async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text("Example: /code NS5 with L1 and Z1")
+        await update.message.reply_text("Example: /code NS5 L1 Z1")
         return
     await update.message.reply_text(expand_codes(text)[:4000])
-
-
-async def rubyimg_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    avatar_path = Path(__file__).with_name("ruby_avatar.jpg")
-    if not avatar_path.exists():
-        await update.message.reply_text(
-            "Repo mein ruby_avatar.jpg nahi mili. Profile photo ke liye @BotFather -> Edit Userpic use karein."
-        )
-        return
-    await update.get_bot().send_chat_action(
-        chat_id=update.effective_chat.id,
-        action=ChatAction.UPLOAD_PHOTO,
-    )
-    with avatar_path.open("rb") as fh:
-        await update.message.reply_photo(photo=fh, caption="Ruby")
 
 
 async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -483,26 +497,13 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"Image Error: {exc}")
 
 
-async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    uid = update.effective_user.id
-    USER_MODE[uid] = "chat"
-    text = " ".join(context.args).strip()
-    if not text:
-        await update.message.reply_text("Chat mode ON. Koi sawaal poochho.")
-        return
-    reply = await _call_gemini_safe(update, text, "You are a clear, helpful assistant.", 0.6)
-    await update.message.reply_text(reply[:4000])
-
-
 async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
     uid = update.effective_user.id
     ROLEPLAY_HIST[uid] = []
-    USER_MODE[uid] = "roleplay"
-    await update.message.reply_text("History clear ho gayi aur Ruby roleplay mode ON hai.")
+    USER_MODE[uid] = "chat"
+    await update.message.reply_text("Reset done. Direct chat mode ON.")
 
 
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -513,24 +514,14 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not text:
         return
 
-    text_lower = text.lower()
-    if text_lower == "prompt":
-        USER_MODE[uid] = "prompt"
-        await update.message.reply_text("Prompt mode ON (JSON-only). Codes bhejo.")
-        return
-
-    mode = USER_MODE.get(uid, "roleplay")
-    if mode == "prompt" or re.search(r"\b(creat(e)?\s+prompt|prompt\s+creat(e)?)\b", text_lower):
-        USER_MODE[uid] = "prompt"
+    mode = USER_MODE.get(uid, "chat")
+    if mode == "prompt":
         await update.message.reply_text(format_code_prompt_output(text)[:4000])
         return
-
-    if mode == "chat":
-        reply = await _call_gemini_safe(update, text, "You are a clear, helpful assistant.", 0.6)
-        await update.message.reply_text(reply[:4000])
+    if mode == "roleplay":
+        await _send_roleplay_reply(update, uid, text)
         return
-
-    await _send_roleplay_reply(update, uid, text)
+    await _send_chat_reply(update, uid, text)
 
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
@@ -552,16 +543,17 @@ def main():
     app.add_error_handler(error_handler)
 
     app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("options", options_cmd))
+    app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
-    app.add_handler(CommandHandler("vibe", vibe_cmd))
-    app.add_handler(CommandHandler("lang", lang_cmd))
     app.add_handler(CommandHandler("prompt", prompt_cmd))
+    app.add_handler(CommandHandler("lang", lang_cmd))
+    app.add_handler(CommandHandler("vibe", vibe_cmd))
     app.add_handler(CommandHandler("reloadcodes", reloadcodes_cmd))
     app.add_handler(CommandHandler("code", code_cmd))
-    app.add_handler(CommandHandler("rubyimg", rubyimg_cmd))
     app.add_handler(CommandHandler("img", img_cmd))
-    app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
+    app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
     app.run_polling(drop_pending_updates=True)
