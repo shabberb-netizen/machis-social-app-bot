@@ -1929,29 +1929,491 @@ PROMPT_CODES = {
     "Z8": "shoulder-up frame",
     "Z9": "face close-up",
     "Z10": "extreme face close-up",
-    # Yoga & calm poses (Y1 - Y10)
-    "Y1": "mountain pose",
-    "Y2": "tree pose",
-    "Y3": "extended side-angle pose",
-    "Y4": "triangle pose",
-    "Y5": "warrior one pose",
-    "Y6": "warrior two pose",
-    "Y7": "reverse warrior pose",
-    "Y8": "standing forward fold",
-    "Y9": "gentle standing stretch",
-    "Y10": "hands raised overhead",
-    # Walking & movement poses (W1 - W10)
-    "W1": "walking toward camera",
-    "W2": "walking away from camera",
-    "W3": "walking from left to right",
-    "W4": "walking from right to left",
-    "W5": "slow graceful walking",
-    "W6": "confident runway walk",
-    "W7": "natural casual walk",
-    "W8": "traditional saree walk",
-    "W9": "walking while holding pallu",
-    "W10": "walking while holding dupatta",
+    
+    
+W1–W100 — Walking, Movement & Natural Actions
+
+Walking poses
+
+1. W1 – Walking toward camera
+2. W2 – Walking away from camera
+3. W3 – Walking from left to right
+4. W4 – Walking from right to left
+5. W5 – Slow graceful walking
+6. W6 – Confident runway walk
+7. W7 – Natural casual walk
+8. W8 – Traditional saree walk
+9. W9 – Walking while holding pallu
+10. W10 – Walking while holding dupatta
+11. W11 – Walking with handbag
+12. W12 – Walking with gentle smile
+13. W13 – Walking while looking sideways
+14. W14 – Walking while looking back
+15. W15 – Walking with head slightly tilted
+16. W16 – Walking with relaxed arms
+17. W17 – Walking with one hand near hair
+18. W18 – Walking with hands gently joined
+19. W19 – Walking along a corridor
+20. W20 – Walking through a garden
+
+Turning and changing direction
+
+21. W21 – Gentle turn toward camera
+22. W22 – Turning away from camera
+23. W23 – Half-turn to the left
+24. W24 – Half-turn to the right
+25. W25 – Full graceful turn
+26. W26 – Turning while holding pallu
+27. W27 – Turning while adjusting dupatta
+28. W28 – Looking back during a turn
+29. W29 – Turning near a doorway
+30. W30 – Turning beside a window
+31. W31 – Mid-turn candid moment
+32. W32 – Shoulder turn with face toward camera
+33. W33 – Side-to-front transition
+34. W34 – Back-to-side transition
+35. W35 – Gentle head turn
+
+Hand and arm movements
+
+36. W36 – Raising one hand gently
+37. W37 – Lowering one hand naturally
+38. W38 – Adjusting hair while standing
+39. W39 – Tucking hair behind ear
+40. W40 – Adjusting bangles
+41. W41 – Touching an earring
+42. W42 – Adjusting necklace
+43. W43 – Holding saree pleats
+44. W44 – Arranging saree pallu
+45. W45 – Gently spreading dupatta
+46. W46 – Holding a flower
+47. W47 – Picking up a book
+48. W48 – Placing a cup on a table
+49. W49 – Opening a curtain
+50. W50 – Closing a curtain
+
+Everyday natural movements
+
+51. W51 – Sitting down gracefully
+52. W52 – Standing up naturally
+53. W53 – Sitting and adjusting clothing
+54. W54 – Reaching for an object
+55. W55 – Picking up a handbag
+56. W56 – Placing a handbag on a chair
+57. W57 – Walking toward a mirror
+58. W58 – Looking into a mirror
+59. W59 – Walking toward a window
+60. W60 – Looking outside
+
+Traditional and lifestyle movements
+
+61. W61 – Arranging flowers in a vase
+62. W62 – Watering plants
+63. W63 – Folding clothes
+64. W64 – Arranging sarees
+65. W65 – Setting a dining table
+66. W66 – Serving food
+67. W67 – Holding a tea cup
+68. W68 – Reading while seated
+69. W69 – Writing in a notebook
+70. W70 – Talking on a phone
+71. W71 – Walking through a courtyard
+72. W72 – Walking along a veranda
+73. W73 – Walking up a staircase
+74. W74 – Walking down a staircase
+75. W75 – Walking through a doorway
+
+Fabric and hair movement
+
+76. W76 – Saree pallu moving gently
+77. W77 – Dupatta flowing during a walk
+78. W78 – Natural hair movement while turning
+79. W79 – Hair moving in a light breeze
+80. W80 – Saree pleats moving naturally
+81. W81 – Fabric captured mid-motion
+82. W82 – Gentle breeze in the background
+83. W83 – Turning with flowing fabric
+84. W84 – Walking with a trailing pallu
+85. W85 – Natural fabric movement while seated
+
+Dynamic photography moments
+
+86. W86 – Freeze-frame walking shot
+87. W87 – Mid-step full-body shot
+88. W88 – Motion captured from the side
+89. W89 – Motion captured from behind
+90. W90 – Motion captured from the front
+91. W91 – Candid movement with a smile
+92. W92 – Cinematic slow-walk moment
+93. W93 – Editorial runway movement
+94. W94 – Natural movement in soft light
+95. W95 – Walking with a gentle head turn
+96. W96 – Dynamic three-quarter pose
+97. W97 – Graceful movement near a window
+98. W98 – Elegant movement in a garden
+99. W99 – Unique natural action chosen by AI
+100. W100 – Original cinematic movement pose
+X1–X100 — Creative Effects & Visual Styles
+
+Lighting effects
+
+1. X1 – Soft natural daylight
+2. X2 – Golden-hour lighting
+3. X3 – Warm sunset glow
+4. X4 – Soft morning light
+5. X5 – Window light effect
+6. X6 – Side lighting effect
+7. X7 – Backlighting effect
+8. X8 – Soft rim lighting
+9. X9 – Diffused studio lighting
+10. X10 – Balanced beauty lighting
+11. X11 – Warm indoor lighting
+12. X12 – Cool white lighting
+13. X13 – Candlelight ambience
+14. X14 – Soft lamp glow
+15. X15 – Natural shadow patterns
+16. X16 – Dramatic side shadows
+17. X17 – Gentle reflected light
+18. X18 – Overcast daylight
+19. X19 – Dappled garden sunlight
+20. X20 – Cinematic twilight lighting
+
+Cinematic visual styles
+
+21. X21 – Cinematic film look
+22. X22 – Classic movie still
+23. X23 – Editorial fashion film style
+24. X24 – Dreamy soft-focus atmosphere
+25. X25 – Natural documentary style
+26. X26 – Vintage film appearance
+27. X27 – Modern luxury campaign style
+28. X28 – Minimalist cinematic style
+29. X29 – Romantic pastel atmosphere
+30. X30 – Traditional portrait film style
+31. X31 – Rich cinematic contrast
+32. X32 – Soft cinematic contrast
+33. X33 – Moody indoor atmosphere
+34. X34 – Bright airy atmosphere
+35. X35 – Elegant editorial finish
+36. X36 – Classic portrait aesthetic
+37. X37 – Contemporary fashion aesthetic
+38. X38 – Natural lifestyle aesthetic
+39. X39 – Fine-art photography style
+40. X40 – Timeless traditional aesthetic
+
+Color grading and tones
+
+41. X41 – Warm pastel color grade
+42. X42 – Soft peach color grade
+43. X43 – Rose-gold color grade
+44. X44 – Lavender color grade
+45. X45 – Cream and beige palette
+46. X46 – Earth-tone color grade
+47. X47 – Natural skin-tone balance
+48. X48 – Rich jewel-tone palette
+49. X49 – Muted vintage colors
+50. X50 – Bright natural colors
+51. X51 – Soft neutral palette
+52. X52 – Warm golden palette
+53. X53 – Pastel mixed-color palette
+54. X54 – Subtle contrast enhancement
+55. X55 – Balanced saturation
+56. X56 – Gentle highlight control
+57. X57 – Deep but natural shadows
+58. X58 – Clean white balance
+59. X59 – Natural fabric color accuracy
+60. X60 – Consistent skin-tone rendering
+
+Creative atmosphere and effects
+
+61. X61 – Gentle background bokeh
+62. X62 – Soft light particles
+63. X63 – Subtle lens flare
+64. X64 – Sunlight through curtains
+65. X65 – Rainy-window atmosphere
+66. X66 – Misty garden atmosphere
+67. X67 – Gentle breeze effect
+68. X68 – Floating flower petals
+69. X69 – Soft dust-light rays
+70. X70 – Reflected light on a wall
+71. X71 – Natural mirror reflections
+72. X72 – Elegant foreground blur
+73. X73 – Layered depth effect
+74. X74 – Subtle vignette
+75. X75 – Clean edge definition
+76. X76 – Gentle film grain
+77. X77 – Soft atmospheric haze
+78. X78 – Natural motion blur in background
+79. X79 – Sharp subject with blurred background
+80. X80 – Realistic depth of field
+
+Artistic finishing effects
+
+81. X81 – High-detail fabric texture
+82. X82 – Realistic embroidery detail
+83. X83 – Natural skin texture
+84. X84 – Fine hair detail
+85. X85 – Detailed jewellery reflections
+86. X86 – Realistic glass reflections
+87. X87 – Natural shadow refinement
+88. X88 – Fine photographic detail
+89. X89 – Balanced sharpness
+90. X90 – High-resolution finish
+91. X91 – Photorealistic finish
+92. X92 – DSLR portrait finish
+93. X93 – Professional studio finish
+94. X94 – 85mm portrait-lens look
+95. X95 – 50mm natural-lens look
+96. X96 – Vertical 9:16 composition
+97. X97 – Clean image without watermark
+98. X98 – Clear image without unwanted blur
+99. X99 – Consistent realistic details
+100. X100 – AI-selected creative visual finish
+
+Example combinations
+
+- C8 + X2 + Q5 – Photography detail, golden-hour lighting, realistic quality.
+- F4 + X5 + V41 – Background, window lighting, full-body view.
+- D8 + X53 + X81 – Outfit, pastel mixed colors, detailed fabric texture.
+
+Face instruction: Preserve the exact reference face and identity. Keep natural skin texture and realistic facial details. Do not alter facial features or add unwanted effects.
+Example combinations
+
+- S12 + W8 + V41 – Saree style, traditional walk, full-body view.
+- U21 + W76 + C8 – Flowing pallu, fabric movement, photography style.
+- D8 + W21 + F4 – Outfit, turning pose, background.
+
+Face instruction: Preserve the exact reference face and identity. Do not alter facial features. Keep clothing fully covered, with realistic fabric movement and natural body proportions.
+Y1–Y100 — Yoga, Relaxation & Calm Poses
+
+Standing yoga poses
+
+1. Y1 – Mountain pose
+2. Y2 – Tree pose
+3. Y3 – Extended side-angle pose
+4. Y4 – Triangle pose
+5. Y5 – Warrior one pose
+6. Y6 – Warrior two pose
+7. Y7 – Reverse warrior pose
+8. Y8 – Standing forward fold
+9. Y9 – Gentle standing stretch
+10. Y10 – Hands raised overhead
+11. Y11 – Side-body stretch
+12. Y12 – Standing balance pose
+13. Y13 – Gentle standing twist
+14. Y14 – Standing shoulder stretch
+15. Y15 – Relaxed standing posture
+16. Y16 – Easy cross-legged pose
+17. Y17 – Lotus meditation pose
+18. Y18 – Half-lotus pose
+19. Y19 – Seated forward bend
+20. Y20 – Seated side stretch
+21. Y21 – Seated spinal twist
+22. Y22 – Butterfly pose
+23. Y23 – Seated butterfly stretch
+24. Y24 – Seated staff pose
+25. Y25 – Seated mountain pose
+26. Y26 – Seated hands-on-knees pose
+27. Y27 – Seated prayer pose
+28. Y28 – Gentle seated neck stretch
+29. Y29 – Seated shoulder relaxation
+30. Y30 – Comfortable meditation posture
+31. Y31 – Arms stretched overhead
+32. Y32 – One-arm side stretch
+33. Y33 – Both-arm shoulder stretch
+34. Y34 – Gentle neck rotation
+35. Y35 – Wrist stretching pose
+36. Y36 – Gentle ankle rotation
+37. Y37 – Standing calf stretch
+38. Y38 – Gentle hamstring stretch
+39. Y39 – Seated leg extension
+40. Y40 – Gentle back stretch
+41. Y41 – Side bend stretch
+42. Y42 – Shoulder-opening stretch
+43. Y43 – Chest-opening stretch
+44. Y44 – Gentle hip stretch
+45. Y45 – Relaxed full-body stretch
+46. Y46 – Child's pose
+47. Y47 – Cat pose
+48. Y48 – Cow pose
+49. Y49 – Cat-cow movement
+50. Y50 – Cobra pose
+51. Y51 – Sphinx pose
+52. Y52 – Bridge pose
+53. Y53 – Supine spinal twist
+54. Y54 – Knees-to-chest pose
+55. Y55 – Reclining butterfly pose
+56. Y56 – Legs-up-the-wall pose
+57. Y57 – Reclined relaxation pose
+58. Y58 – Supported child's pose
+59. Y59 – Gentle floor twist
+60. Y60 – Comfortable floor sitting
+61. Y61 – Quiet meditation pose
+62. Y62 – Eyes-closed breathing pose
+63. Y63 – Hands in prayer position
+64. Y64 – Gyan mudra meditation
+65. Y65 – Hands resting on knees
+66. Y66 – Calm breathing exercise
+67. Y67 – Peaceful seated meditation
+68. Y68 – Morning mindfulness pose
+69. Y69 – Evening relaxation pose
+70. Y70 – Quiet reflection by a window
+71. Y71 – Relaxed sitting on a cushion
+72. Y72 – Meditation on a yoga mat
+73. Y73 – Gentle breathing with raised arms
+74. Y74 – Peaceful garden meditation
+75. Y75 – Resting in a quiet room
+76. Y76 – Sitting with a cup of tea
+77. Y77 – Reading a book peacefully
+78. Y78 – Relaxing beside a window
+79. Y79 – Sitting on a veranda
+80. Y80 – Resting in a garden chair
+81. Y81 – Gentle morning stretch beside bed
+82. Y82 – Relaxed balcony posture
+83. Y83 – Sitting on a floor cushion
+84. Y84 – Listening to peaceful music
+85. Y85 – Watering plants mindfully
+86. Y86 – Relaxed posture under a tree
+87. Y87 – Resting hands in lap
+88. Y88 – Calm gaze toward sunlight
+89. Y89 – Gentle smile during meditation
+90. Y90 – Peaceful resting pose
+91. Y91 – Full-body yoga portrait
+92. Y92 – Side-view yoga composition
+93. Y93 – Front-view meditation portrait
+94. Y94 – Back-view stretching composition
+95. Y95 – High-angle yoga photograph
+96. Y96 – Low-angle yoga photograph
+97. Y97 – Soft morning yoga scene
+98. Y98 – Natural garden yoga scene
+99. Y99 – Minimalist yoga studio portrait
+100. Y100 – AI-selected peaceful yoga pose
+Z1–Z100 — Zoom, Final Details & Image Finishing
+
+Zoom and framing
+
+1. Z1 – Full-body wide frame
+2. Z2 – Full-body medium-distance frame
+3. Z3 – Three-quarter body frame
+4. Z4 – Knee-up frame
+5. Z5 – Thigh-up frame
+6. Z6 – Waist-up frame
+7. Z7 – Chest-up frame
+8. Z8 – Shoulder-up frame
+9. Z9 – Face close-up
+10. Z10 – Extreme face close-up
+11. Z11 – Face and hairstyle frame
+12. Z12 – Face and jewellery frame
+13. Z13 – Upper-body detail frame
+14. Z14 – Saree and blouse detail frame
+15. Z15 – Full outfit detail frame
+16. Z16 – Fabric close-up
+17. Z17 – Embroidery close-up
+18. Z18 – Jewellery close-up
+19. Z19 – Hand-detail close-up
+20. Z20 – Footwear-detail close-up
+
+Face and beauty details
+
+21. Z21 – Preserve exact facial identity
+22. Z22 – Preserve original face shape
+23. Z23 – Preserve original eyes
+24. Z24 – Preserve original eyebrows
+25. Z25 – Preserve original nose
+26. Z26 – Preserve original lips
+27. Z27 – Preserve original skin tone
+28. Z28 – Preserve original hairstyle
+29. Z29 – Preserve original bindi
+30. Z30 – Preserve original sindoor
+31. Z31 – Natural skin texture
+32. Z32 – Realistic facial details
+33. Z33 – Natural eye reflections
+34. Z34 – Fine eyebrow detail
+35. Z35 – Natural lip texture
+36. Z36 – Realistic hair strands
+37. Z37 – Natural makeup finish
+38. Z38 – Balanced facial lighting
+39. Z39 – No artificial face smoothing
+40. Z40 – No facial redesign
+
+Outfit and accessory details
+
+41. Z41 – Accurate saree color
+42. Z42 – Realistic saree folds
+43. Z43 – Detailed saree pleats
+44. Z44 – Natural pallu placement
+45. Z45 – Accurate blouse design
+46. Z46 – Realistic fabric texture
+47. Z47 – Detailed stitching
+48. Z48 – Embroidery clarity
+49. Z49 – Natural garment fit
+50. Z50 – Accurate outfit proportions
+51. Z51 – Detailed bangles
+52. Z52 – Realistic necklace
+53. Z53 – Detailed earrings
+54. Z54 – Natural gold reflections
+55. Z55 – Accurate waist-chain detail
+56. Z56 – Realistic hair accessories
+57. Z57 – Natural nail details
+58. Z58 – Accurate footwear
+59. Z59 – Detailed fabric borders
+60. Z60 – Preserve original outfit design
+61. Z61 – High-resolution image
+62. Z62 – Photorealistic details
+63. Z63 – DSLR-quality appearance
+64. Z64 – Sharp subject focus
+65. Z65 – Clear facial details
+66. Z66 – Balanced image exposure
+67. Z67 – Natural contrast
+68. Z68 – Accurate color reproduction
+69. Z69 – Clean background details
+70. Z70 – Realistic shadows
+71. Z71 – Natural depth of field
+72. Z72 – Fine texture preservation
+73. Z73 – No unwanted blur
+74. Z74 – No pixelation
+75. Z75 – No distorted anatomy
+76. Z76 – No extra fingers
+77. Z77 – Natural hands and feet
+78. Z78 – Realistic body proportions
+79. Z79 – No duplicated accessories
+80. Z80 – Consistent lighting throughout
+81. Z81 – Clean professional finish
+82. Z82 – Natural color correction
+83. Z83 – Soft highlight refinement
+84. Z84 – Shadow detail refinement
+85. Z85 – Realistic skin finishing
+86. Z86 – Fabric detail enhancement
+87. Z87 – Jewellery detail enhancement
+88. Z88 – Background cleanup
+89. Z89 – Remove unwanted visual objects
+90. Z90 – Correct image composition
+91. Z91 – Vertical 9:16 output
+92. Z92 – Portrait 4:5 output
+93. Z93 – Square 1:1 output
+94. Z94 – Landscape 16:9 output
+95. Z95 – No watermark
+96. Z96 – No unwanted text
+97. Z97 – No artificial skin effects
+98. Z98 – Fully covered modest outfit
+99. Z99 – Final realism and consistency check
+100. Z100 – Complete final image quality finish
+
+Example combinations
+
+- Z21 + Z28 + Z40 – Preserve face, hairstyle, and facial identity.
+- S12 + V41 + Z43 – Saree styling, full-body view, detailed pleats.
+- C8 + Q5 + Z64 – Photography style, realistic quality, sharp focus.
+- D8 + X53 + Z46 – Outfit design, mixed pastel colors, fabric texture.
+
+Final instruction: Preserve the exact reference face, original identity, and requested outfit. Keep clothing fully covered, maintain realistic anatomy, and avoid unwanted changes.
+Example combinations
+
+- Y2 + V41 + X4 – Tree pose, full-body view, morning light.
+- Y17 + F4 + C8 – Lotus meditation, indoor background, photography style.
+- Y46 + V6 + Q5 – Child's pose, three-quarter view, realistic quality.
 }
+Image instruction: Keep the pose anatomically natural, comfortable, and modest. Preserve the exact reference face and identity when using a reference photo.
 
 _CODE_PATTERN = re.compile(
     r"\b(NS(?:10|[1-9])|Z(?:10|[1-9])|Y(?:10|[1-9])|W(?:10|[1-9]))\b",
