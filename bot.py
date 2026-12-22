@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import logging
@@ -8,6 +9,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 from telegram import Update
+from telegram.constants import ChatAction
 from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
     ApplicationBuilder,
@@ -16,6 +18,7 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
+
 from roleplay import (
     DEFAULT_BOT_NAME,
     DEFAULT_VIBE,
@@ -44,7 +47,7 @@ try:
     TEXT_MODEL = _cfg["text_model"]
     IMAGE_MODEL = _cfg["image_model"]
 except Exception:
-    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
     IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
@@ -53,41 +56,6 @@ CLEAN_PLAIN_TEXT_RULE = (
     " Output plain text only. Never use **, ***, ###, ---, or > blockquotes."
 )
 
-USER_LANG: dict[int, str] = {}  # auto | hinglish | hindi | telugu | english
-
-
-async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    uid = update.effective_user.id
-    choice = (" ".join(context.args)).strip().lower()
-    allowed = {"auto", "hinglish", "hindi", "telugu", "english"}
-    if choice not in allowed:
-        cur = USER_LANG.get(uid, "auto")
-        await update.message.reply_text(
-            f"Current language: {cur}\nUse: /lang auto | hinglish | hindi | telugu | english"
-        )
-        return
-    USER_LANG[uid] = choice
-    await update.message.reply_text(f"Language set to: {choice}")
-
-
-async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    raw = " ".join(context.args).strip()
-    if not raw:
-        await update.message.reply_text("Example: /prompt Ruby saree golden hour portrait")
-        return
-
-    expanded = expand_codes(raw)
-    system_inst = (
-        "You are a concise prompt writer. Expand the user's idea into one rich, "
-        "clear image-generation prompt (lighting, camera angle, framing, mood, "
-        "clean non-explicit styling). Output plain text only."
-    )
-    created = _ask_gemini(expanded, system_inst, temperature=0.8)
-    await update.message.reply_text(created[:4000])
 
 def clean_text(text: str) -> str:
     text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
@@ -135,12 +103,38 @@ def expand_codes(text: str) -> str:
 
 
 # --- User State ---
-USER_MODE: dict[int, str] = {}         # default roleplay for natural feel
+USER_MODE: dict[int, str] = {}
 USER_NAME: dict[int, str] = {}
 USER_VIBE: dict[int, str] = {}
 USER_TONE: dict[int, str] = {}
-USER_VOICE: dict[int, bool] = {}
+USER_LANG: dict[int, str] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
+
+
+async def _run_with_action(update: Update, action: ChatAction, coro):
+    if not update.message:
+        return await coro
+
+    chat_id = update.effective_chat.id
+    stop_event = asyncio.Event()
+
+    async def _action_loop():
+        while not stop_event.is_set():
+            try:
+                await update.get_bot().send_chat_action(chat_id=chat_id, action=action)
+            except Exception:
+                pass
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=4.0)
+            except asyncio.TimeoutError:
+                pass
+
+    task = asyncio.create_task(_action_loop())
+    try:
+        return await coro
+    finally:
+        stop_event.set()
+        await task
 
 
 def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str:
@@ -161,12 +155,26 @@ def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str
         return f"Connection mein thodi dikkat aayi: {exc}"
 
 
+def _generate_image_bytes(final_prompt: str) -> bytes | None:
+    if client is None:
+        return None
+    res = client.models.generate_images(
+        model=IMAGE_MODEL,
+        prompt=final_prompt,
+        config=types.GenerateImagesConfig(number_of_images=1),
+    )
+    if res.generated_images:
+        return res.generated_images[0].image.image_bytes
+    return None
+
+
 async def _send_roleplay_reply(update: Update, uid: int, text: str):
     if not update.message:
         return
     name = USER_NAME.get(uid, DEFAULT_BOT_NAME)
     vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
     tone = USER_TONE.get(uid, "romantic")
+    preferred_lang = USER_LANG.get(uid, "auto")
     hist = ROLEPLAY_HIST.get(uid, [])[-6:]
 
     prompt, system_inst = build_roleplay_prompt(
@@ -175,15 +183,26 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         persona_name=name,
         vibe=vibe,
         tone=tone,
+        preferred_lang=preferred_lang,
     )
-    reply = clean_roleplay_reply(_ask_gemini(prompt, system_inst, temperature=0.92), name)
+    raw = await _run_with_action(
+        update,
+        ChatAction.TYPING,
+        asyncio.to_thread(_ask_gemini, prompt, system_inst, 0.92),
+    )
+    reply = clean_roleplay_reply(raw, name)
 
     if looks_robotic(reply):
         retry_prompt = (
             f"Rewrite this strictly as {name} talking naturally to someone close. "
             f"No AI/bot/assistant words at all. User said: {text}"
         )
-        reply = clean_roleplay_reply(_ask_gemini(retry_prompt, system_inst, temperature=0.95), name)
+        retry_raw = await _run_with_action(
+            update,
+            ChatAction.TYPING,
+            asyncio.to_thread(_ask_gemini, retry_prompt, system_inst, 0.95),
+        )
+        reply = clean_roleplay_reply(retry_raw, name)
         if looks_robotic(reply):
             reply = f"Main {name} hoon... tumhare saath yahin hoon. Batao aaj kya chal raha hai?"
 
@@ -192,7 +211,6 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
     ROLEPLAY_HIST[uid] = hist[-8:]
 
     await update.message.reply_text(reply[:4000])
-    await _maybe_send_voice(update, reply)
 
 
 # --- Command Handlers ---
@@ -203,14 +221,18 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "roleplay"
     USER_NAME.setdefault(uid, DEFAULT_BOT_NAME)
     USER_TONE.setdefault(uid, "romantic")
+    USER_LANG.setdefault(uid, "auto")
     await update.message.reply_text(
         "Hey... main Ruby hoon. Seedha baat karo ya commands use karo:\n"
         "/roleplay <msg> - Ruby mode\n"
-        "/vibe <deep|romantic|OPEN-MINDED|SEXY WORDS|care|flirty> - Mood/tone badlo\n"
+        "/vibe <deep|romantic|care|flirty|bold> - Mood/tone badlo\n"
+        "/lang <auto|hinglish|hindi|telugu|english> - Language lock\n"
+        "/prompt <idea> - Detailed image prompt banao\n"
+        "/code <text> - Prompt codes expand karo\n"
+        "/img <prompt> - Image generation\n"
+        "/rubyimg - Ruby ki reference photo\n"
         "/chat <msg> - Normal assistant chat\n"
-        "/reset - Memory clear\n"
-        "/code <text> - Prompt codes\n"
-        "/img <prompt> - Image generation"
+        "/reset - Memory clear"
     )
 
 
@@ -232,10 +254,10 @@ async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     raw = " ".join(context.args).strip()
     if not raw:
-        await update.message.reply_text("Use: /vibe deep | romantic | care | flirty")
+        await update.message.reply_text("Use: /vibe deep | romantic | care | flirty | bold")
         return
     key = raw.lower()
-    if key in {"deep", "romantic", "care", "flirty"}:
+    if key in {"deep", "romantic", "care", "flirty", "bold"}:
         USER_TONE[uid] = key
         USER_VIBE[uid] = DEFAULT_VIBE
     else:
@@ -245,25 +267,42 @@ async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"Ruby ka mood set ho gaya: {raw}")
 
 
-async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
     uid = update.effective_user.id
-    USER_MODE[uid] = "chat"
-    text = " ".join(context.args).strip()
-    if not text:
-        await update.message.reply_text("Chat mode ON. Koi sawaal poochho.")
+    choice = (" ".join(context.args)).strip().lower()
+    allowed = {"auto", "hinglish", "hindi", "telugu", "english"}
+    if choice not in allowed:
+        cur = USER_LANG.get(uid, "auto")
+        await update.message.reply_text(
+            f"Current language: {cur}\nUse: /lang auto | hinglish | hindi | telugu | english"
+        )
         return
-    reply = _ask_gemini(text, "You are a clear, helpful assistant.", temperature=0.6)
-    await update.message.reply_text(reply[:4000])
+    USER_LANG[uid] = choice
+    await update.message.reply_text(f"Language set to: {choice}")
 
 
-async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
-    uid = update.effective_user.id
-    ROLEPLAY_HIST[uid] = []
-    await update.message.reply_text("Baat-cheet ki history clear kar di.")
+    raw = " ".join(context.args).strip()
+    if not raw:
+        await update.message.reply_text("Example: /prompt Ruby saree L2 Z1 golden hour")
+        return
+
+    expanded = expand_codes(raw)
+    system_inst = (
+        "You are a concise prompt writer. Expand the user's idea into one rich, "
+        "clear image-generation prompt (lighting, camera angle, framing, mood, "
+        "clean non-explicit styling). Output plain text only."
+    )
+    created = await _run_with_action(
+        update,
+        ChatAction.TYPING,
+        asyncio.to_thread(_ask_gemini, expanded, system_inst, 0.8),
+    )
+    await update.message.reply_text(created[:4000])
 
 
 async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -271,9 +310,26 @@ async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text("Example: /code NS5 with A1 and Z1")
+        await update.message.reply_text("Example: /code NS5 with L1 and Z1")
         return
     await update.message.reply_text(expand_codes(text)[:4000])
+
+
+async def rubyimg_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    avatar_path = Path(__file__).with_name("ruby_avatar.jpg")
+    if not avatar_path.exists():
+        await update.message.reply_text(
+            "Repo mein ruby_avatar.jpg nahi mili. Profile photo ke liye @BotFather -> Edit Userpic use karein."
+        )
+        return
+    await update.get_bot().send_chat_action(
+        chat_id=update.effective_chat.id,
+        action=ChatAction.UPLOAD_PHOTO,
+    )
+    with avatar_path.open("rb") as fh:
+        await update.message.reply_photo(photo=fh, caption="Ruby")
 
 
 async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -286,16 +342,16 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if client is None:
         await update.message.reply_text("GEMINI_API_KEY missing hai.")
         return
+
     final_prompt = expand_codes(raw_prompt)
-    await update.message.reply_text("Image bana rahi hoon...")
     try:
-        res = client.models.generate_images(
-            model=IMAGE_MODEL,
-            prompt=final_prompt,
-            config=types.GenerateImagesConfig(number_of_images=1),
+        img_bytes = await _run_with_action(
+            update,
+            ChatAction.UPLOAD_PHOTO,
+            asyncio.to_thread(_generate_image_bytes, final_prompt),
         )
-        if res.generated_images:
-            bio = io.BytesIO(res.generated_images[0].image.image_bytes)
+        if img_bytes:
+            bio = io.BytesIO(img_bytes)
             bio.name = "output.jpg"
             await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
             return
@@ -303,6 +359,31 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as exc:
         logger.error("Image error: %s", exc)
         await update.message.reply_text(f"Image Error: {exc}")
+
+
+async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    USER_MODE[uid] = "chat"
+    text = " ".join(context.args).strip()
+    if not text:
+        await update.message.reply_text("Chat mode ON. Koi sawaal poochho.")
+        return
+    reply = await _run_with_action(
+        update,
+        ChatAction.TYPING,
+        asyncio.to_thread(_ask_gemini, text, "You are a clear, helpful assistant.", 0.6),
+    )
+    await update.message.reply_text(reply[:4000])
+
+
+async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    ROLEPLAY_HIST[uid] = []
+    await update.message.reply_text("Baat-cheet ki history clear kar di.")
 
 
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -313,7 +394,11 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not text:
         return
     if USER_MODE.get(uid, "roleplay") == "chat":
-        reply = _ask_gemini(text, "You are a clear, helpful assistant.", temperature=0.6)
+        reply = await _run_with_action(
+            update,
+            ChatAction.TYPING,
+            asyncio.to_thread(_ask_gemini, text, "You are a clear, helpful assistant.", 0.6),
+        )
         await update.message.reply_text(reply[:4000])
     else:
         await _send_roleplay_reply(update, uid, text)
@@ -335,18 +420,22 @@ def main():
 
     logger.info("Starting Ruby bot... TEXT_MODEL=%s IMAGE_MODEL=%s", TEXT_MODEL, IMAGE_MODEL)
     app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_error_handler(error_handler)
 
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
     app.add_handler(CommandHandler("vibe", vibe_cmd))
+    app.add_handler(CommandHandler("lang", lang_cmd))
+    app.add_handler(CommandHandler("prompt", prompt_cmd))
+    app.add_handler(CommandHandler("code", code_cmd))
+    app.add_handler(CommandHandler("rubyimg", rubyimg_cmd))
+    app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
-    app.add_handler(CommandHandler("code", code_cmd))
-    app.add_handler(CommandHandler("prompt", prompt_cmd))  # <-- yahan
-    app.add_handler(CommandHandler("img", img_cmd))
-    app.add_handler(CommandHandler("lang", lang_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
+
     app.run_polling(drop_pending_updates=True)
+
 
 if __name__ == "__main__":
     main()
