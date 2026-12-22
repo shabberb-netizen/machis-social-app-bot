@@ -54,6 +54,24 @@ CLEAN_PLAIN_TEXT_RULE = (
     " Output plain text only. Never use **, ***, ###, ---, or > blockquotes."
 )
 
+USER_LANG: dict[int, str] = {}  # auto | hinglish | hindi | telugu | english
+
+
+async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    choice = (" ".join(context.args)).strip().lower()
+    allowed = {"auto", "hinglish", "hindi", "telugu", "english"}
+    if choice not in allowed:
+        cur = USER_LANG.get(uid, "auto")
+        await update.message.reply_text(
+            f"Current language: {cur}\nUse: /lang auto | hinglish | hindi | telugu | english"
+        )
+        return
+    USER_LANG[uid] = choice
+    await update.message.reply_text(f"Language set to: {choice}")
+
 
 async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
@@ -341,7 +359,8 @@ def main():
     app.add_handler(CommandHandler("prompt", prompt_cmd))  # <-- yahan
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(MessageHandler(text_handler))
-  
+    app.add_handler(CommandHandler("lang", lang_cmd))
+
     app.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
