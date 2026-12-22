@@ -70,6 +70,28 @@ def clean_text(text: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
+def match_codes_from_text(raw_text: str) -> tuple[list[tuple[str, str]], list[str]]:
+    matched, unknown, _ = extract_codes_only(raw_text)
+    if matched:
+        return matched, unknown
+
+    # Fallback: words ko prompt_codes.json ki values se match karo
+    words = {w.lower() for w in re.findall(r"[a-zA-Z]{3,}", raw_text or "")}
+    stop = {"can", "you", "create", "creat", "prompt", "woman", "with", "in", "and", "the"}
+    keywords = words - stop
+    if not keywords:
+        return [], unknown
+
+    scored: list[tuple[int, str, str]] = []
+    for code, desc in ALL_CODES.items():
+        desc_words = set(re.findall(r"[a-zA-Z]{3,}", desc.lower()))
+        score = len(keywords & desc_words)
+        if score > 0:
+            scored.append((score, code, desc))
+
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    top = [(code, desc) for _, code, desc in scored[:5]]
+    return top, unknown
 
 # --- Prompt Codes (ONLY prompt_codes.json, NO Gemini) ---
 _CODES_FILE = Path(__file__).with_name("prompt_codes.json")
