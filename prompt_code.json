@@ -3,18 +3,6 @@ import re
 from pathlib import Path
 import re
 
-CODES: dict[str, str] = {
-    "A1": "straight standing front view, natural posture",
-    "A3": "one hand on waist, confident angle",
-    "B1": "classic round-neck blouse, clean tailoring",
-    "C2": "traditional silk saree with subtle gold border",
-    "S1": "photorealistic photograph, natural daylight, sharp focus",
-    "LOCK100": (
-        "100% identical copy across image 1 and image 2, locked face identity, "
-        "exact same outfit, pose, camera lens, lighting, background, zero variation"
-    ),
-}
-
 _CODE_RE = re.compile(r"\b([A-Z]{1,2}(?:100|[1-9][0-9]?)|LOCK100)\b", re.IGNORECASE)
 
 
@@ -33,6 +21,19 @@ def _load_codes() -> dict[str, str]:
         return {}
     data = json.loads(_DATA_FILE.read_text(encoding="utf-8"))
     return {str(k).upper(): str(v) for k, v in data.items()}
+
+CODES: dict[str, str] = {
+    "A1": "straight standing front view, natural posture",
+    "A3": "one hand on waist, confident angle",
+    "B1": "classic round-neck blouse, clean tailoring",
+    "C2": "traditional silk saree with subtle gold border",
+    "S1": "photorealistic photograph, natural daylight, sharp focus",
+    "LOCK100": (
+        "100% identical copy across image 1 and image 2, locked face identity, "
+        "exact same outfit, pose, camera lens, lighting, background, zero variation"
+    ),
+}
+
 
 ALL_CODES: dict[str, str] = _load_codes()
 
