@@ -48,7 +48,7 @@ def expand_prompt_codes(text: str) -> str:
         text,
     ) 
 import re
-A_CODE={
+A_Z_CODE={
 A1 - A25: Angles, Framing & Actions
 • A1: Eye-level straight-on portrait view
 
