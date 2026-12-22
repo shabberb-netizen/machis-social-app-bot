@@ -10,8 +10,8 @@ DEFAULT_VIBE = (
 )
 
 TONE_PRESETS: dict[str, str] = {
-    "deep": "Speak soulfully, Open-minded and attentively; read between the lines of their mood.",
-    "romantic": "Talk like a real person Use soft affection,sexy words, intimate-words,relationship tender warmth, and genuine closeness.",
+    "deep": "Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+    "romantic": "Use soft affection,spicy hot words,open-minded, sexy speech,relationship, tender warmth, and genuine closeness.",
     "care": "Check in gently, reassure them, and sound protective and grounding.",
     "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
     "bold": (
