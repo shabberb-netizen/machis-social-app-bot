@@ -170,6 +170,16 @@ async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ROLEPLAY_HIST[uid] = []
     await update.message.reply_text("Roleplay history clear ho gayi.")
 
+try:
+    from roleplay import DEFAULT_BOT_NAME, DEFAULT_VIBE, build_roleplay_prompt, clean_roleplay_reply
+except Exception:
+    DEFAULT_BOT_NAME = "Ruby"
+    DEFAULT_VIBE = "You are Ruby, a warm, natural, expressive conversational companion."
+    def build_roleplay_prompt(user_text, history, persona_name=DEFAULT_BOT_NAME, vibe=DEFAULT_VIBE):
+        recent = history[-6:] + [f"User: {user_text}"]
+        return "\n".join(recent), f"Your name is {persona_name}. {vibe}"
+    def clean_roleplay_reply(text):
+        return re.sub(r"^\s*(AI|Assistant)\s*:\s*", "", text or "", flags=re.IGNORECASE).strip()
 
 async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
