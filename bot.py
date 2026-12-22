@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 from telegram import Update
+from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -15,25 +17,37 @@ from telegram.ext import (
     filters,
 )
 
-# --- Config ---
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+logging.basicConfig(
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    level=logging.INFO,
+)
+logger = logging.getLogger("telegram_bot")
+
+# --- Env Config (supports both TELEGRAM_BOT_TOKEN and BOT_TOKEN) ---
+BOT_TOKEN = (
+    os.getenv("TELEGRAM_BOT_TOKEN")
+    or os.getenv("BOT_TOKEN")
+    or ""
+).strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 try:
     from model import get_model_config
+
     _cfg = get_model_config()
     TEXT_MODEL = _cfg["text_model"]
     IMAGE_MODEL = _cfg["image_model"]
 except Exception:
-    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
     IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-# --- Text Cleaner ---
+# --- Plain Text Cleaner ---
 CLEAN_PLAIN_TEXT_RULE = (
     " Output plain text only. Never use **, ***, ###, ---, or > blockquotes."
 )
+
 
 def clean_text(text: str) -> str:
     text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
@@ -43,7 +57,8 @@ def clean_text(text: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
-# --- Prompt Codes (Optional JSON + Built-in fallback) ---
+
+# --- Prompt Codes (Optional JSON + Built-in Fallback) ---
 _CODES_FILE = Path(__file__).with_name("prompt_codes.json")
 FALLBACK_CODES = {
     "L1": "Soft natural daylight with gentle shadows",
@@ -55,6 +70,7 @@ FALLBACK_CODES = {
     "W1": "walking toward camera",
 }
 
+
 def _load_codes() -> dict[str, str]:
     codes = dict(FALLBACK_CODES)
     if _CODES_FILE.exists():
@@ -64,21 +80,25 @@ def _load_codes() -> dict[str, str]:
                 for k, v in raw.items():
                     codes[str(k).strip().upper()] = str(v).strip()
         except Exception as exc:
-            print(f"Warning: prompt_codes.json load error: {exc}")
+            logger.warning("prompt_codes.json load error: %s", exc)
     return codes
+
 
 ALL_CODES = _load_codes()
 _CODE_RE = re.compile(r"\b([A-Z]{1,2}(?:100|[1-9][0-9]?))\b", re.IGNORECASE)
+
 
 def expand_codes(text: str) -> str:
     if not text:
         return ""
     return _CODE_RE.sub(lambda m: ALL_CODES.get(m.group(0).upper(), m.group(0)), text)
 
-# --- User State (Memory & Modes) ---
-USER_MODE: dict[int, str] = {}       # "chat" or "roleplay"
-USER_VIBE: dict[int, str] = {}       # Roleplay persona/vibe
-ROLEPLAY_HIST: dict[int, list] = {}  # Short history per user
+
+# --- User State ---
+USER_MODE: dict[int, str] = {}
+USER_VIBE: dict[int, str] = {}
+ROLEPLAY_HIST: dict[int, list[str]] = {}
+
 
 def _ask_gemini(prompt: str, system_inst: str) -> str:
     if client is None:
@@ -93,25 +113,32 @@ def _ask_gemini(prompt: str, system_inst: str) -> str:
         )
         return clean_text(resp.text or "") or "Koi response nahi mila."
     except Exception as exc:
+        logger.error("Gemini error: %s", exc)
         return f"Gemini Error: {exc}"
+
 
 # --- Handlers ---
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     uid = update.effective_user.id
     USER_MODE[uid] = "chat"
-    msg = (
+    logger.info("/start received from user_id=%s", uid)
+    await update.message.reply_text(
         "Bot Ready!\n\n"
         "Commands:\n"
         "/chat <message> - AI Chat\n"
         "/roleplay <message> - Roleplay Mode\n"
         "/vibe <character> - Roleplay character set karein\n"
         "/reset - Roleplay memory clear karein\n"
-        "/img <prompt> - Image banayein (prompt codes support ke saath)\n"
-        "/code <text> - Prompt codes expand karein"
+        "/code <text> - Prompt codes expand karein\n"
+        "/img <prompt> - Image banayein"
     )
-    await update.message.reply_text(msg)
+
 
 async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     uid = update.effective_user.id
     USER_MODE[uid] = "chat"
     text = " ".join(context.args).strip()
@@ -119,9 +146,12 @@ async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Chat mode ON. Ab koi bhi message bhejein.")
         return
     reply = _ask_gemini(text, "You are a helpful, friendly AI assistant.")
-    await update.message.reply_text(reply)
+    await update.message.reply_text(reply[:4000])
+
 
 async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     uid = update.effective_user.id
     vibe = " ".join(context.args).strip()
     if not vibe:
@@ -132,12 +162,18 @@ async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ROLEPLAY_HIST[uid] = []
     await update.message.reply_text(f"Roleplay vibe set ho gaya: {vibe}")
 
+
 async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     uid = update.effective_user.id
     ROLEPLAY_HIST[uid] = []
     await update.message.reply_text("Roleplay history clear ho gayi.")
 
+
 async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     uid = update.effective_user.id
     USER_MODE[uid] = "roleplay"
     text = " ".join(context.args).strip()
@@ -146,27 +182,33 @@ async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await _send_roleplay_reply(update, uid, text)
 
+
 async def _send_roleplay_reply(update: Update, uid: int, text: str):
     vibe = USER_VIBE.get(uid, "warm, expressive, natural conversational companion")
     hist = ROLEPLAY_HIST.get(uid, [])[-6:]
     hist.append(f"User: {text}")
-    context_prompt = "\n".join(hist)
     reply = _ask_gemini(
-        context_prompt,
+        "\n".join(hist),
         f"Stay in character as: {vibe}. Reply naturally in the user's language.",
     )
     hist.append(f"AI: {reply}")
     ROLEPLAY_HIST[uid] = hist[-8:]
-    await update.message.reply_text(reply)
+    await update.message.reply_text(reply[:4000])
+
 
 async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     text = " ".join(context.args).strip()
     if not text:
         await update.message.reply_text("Example: /code NS5 with L1 and Z1")
         return
-    await update.message.reply_text(expand_codes(text))
+    await update.message.reply_text(expand_codes(text)[:4000])
+
 
 async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     raw_prompt = " ".join(context.args).strip()
     if not raw_prompt:
         await update.message.reply_text("Example: /img beautiful portrait L2")
@@ -192,9 +234,13 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         await update.message.reply_text("Image generate nahi ho saki.")
     except Exception as exc:
+        logger.error("Image error: %s", exc)
         await update.message.reply_text(f"Image Error: {exc}")
 
+
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
     uid = update.effective_user.id
     text = (update.message.text or "").strip()
     if not text:
@@ -203,13 +249,32 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _send_roleplay_reply(update, uid, text)
     else:
         reply = _ask_gemini(text, "You are a helpful, friendly AI assistant.")
-        await update.message.reply_text(reply)
+        await update.message.reply_text(reply[:4000])
+
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    err = context.error
+    if isinstance(err, Conflict):
+        logger.error("Telegram Conflict: dusri jagah bhi yahi bot token polling chala raha hai.")
+    elif isinstance(err, InvalidToken):
+        logger.error("Telegram InvalidToken: bot token galat ya expired hai.")
+    else:
+        logger.error("Unhandled bot error: %s", err)
+
 
 def main():
     if not BOT_TOKEN:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN missing in Railway Variables!")
-    print(f"Starting bot... TEXT_MODEL={TEXT_MODEL}, IMAGE_MODEL={IMAGE_MODEL}")
+        raise RuntimeError("TELEGRAM_BOT_TOKEN or BOT_TOKEN missing in Railway Variables!")
+
+    logger.info(
+        "Starting bot... TEXT_MODEL=%s IMAGE_MODEL=%s GEMINI_KEY=%s",
+        TEXT_MODEL,
+        IMAGE_MODEL,
+        "SET" if GEMINI_API_KEY else "MISSING",
+    )
+
     app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_error_handler(error_handler)
 
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
@@ -220,7 +285,8 @@ def main():
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
-    app.run_polling()
+    app.run_polling(drop_pending_updates=True)
+
 
 if __name__ == "__main__":
     main()
