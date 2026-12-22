@@ -425,6 +425,8 @@ def main():
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
+
+    # Yeh hamesha sabse neeche
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
     app.run_polling(drop_pending_updates=True)
