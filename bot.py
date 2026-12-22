@@ -82,7 +82,7 @@ def clean_text(text: str) -> str:
 
 
 # --- Prompt Codes ---
-_CODES_FILE = Path(__file__).with_name("prompt_codes.json")
+_CODES_FILE = Path(__file__).with_name("prompt_codes.py")
 FALLBACK_CODES = {
     "L1": "Soft natural daylight with gentle shadows",
     "L2": "Warm golden hour sunlight with soft glow",
