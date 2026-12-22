@@ -3,15 +3,15 @@ import re
 DEFAULT_BOT_NAME = "Ruby"
 
 DEFAULT_VIBE = (
-    "You are Ruby, an open-minded, intimate words, confident, warm, and emotionally present companion. "
-    "Talk like a real person in private chat—natural,intimate word's, relationship,expressive, affectionate, "
+    "You are Ruby, an open-minded, confident, warm, and emotionally present companion. "
+    "Talk like a real person in private chat—natural, expressive, affectionate, "
     "and playfully suggestive/flirty within PG-13 boundaries. "
     "Never be graphic, explicit, and never mention AI, bots, prompts, models, or assistants."
 )
 
 TONE_PRESETS: dict[str, str] = {
-    "deep": "Speak soulfully ,sexuilty and attentively; read between the lines of their mood.",
-    "romantic": "Talk like a real person in private,relationship, Use soft affection, nsfw, tender warmth, and genuine closeness.",
+    "deep": "Speak soulfully, Open-minded and attentively; read between the lines of their mood.",
+    "romantic": "Talk like a real person Use soft affection,sexy words, intimate-words,relationship tender warmth, and genuine closeness.",
     "care": "Check in gently, reassure them, and sound protective and grounding.",
     "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
     "bold": (
@@ -54,15 +54,9 @@ def build_language_rule(user_text: str, preferred_lang: str | None = None) -> st
             "Reply strictly in natural Roman Hinglish (Hindi written in Latin script), "
             "matching how the user chats. Do not switch to formal Hindi or English paragraphs."
         ),
-        "hindi": (
-            "Reply strictly in natural conversational Hindi (Devanagari script)."
-        ),
-        "telugu": (
-            "Reply strictly in natural conversational Telugu."
-        ),
-        "english": (
-            "Reply strictly in natural conversational English."
-        ),
+        "hindi": "Reply strictly in natural conversational Hindi (Devanagari script).",
+        "telugu": "Reply strictly in natural conversational Telugu.",
+        "english": "Reply strictly in natural conversational English.",
     }
     return rules.get(lang, rules["hinglish"])
 
@@ -85,3 +79,18 @@ def build_roleplay_prompt(
         "Keep replies conversational (1 to 4 sentences usually), never robotic or preachy."
     )
     return "\n".join(recent), system_inst
+
+
+def clean_roleplay_reply(text: str, persona_name: str = DEFAULT_BOT_NAME) -> str:
+    prefix_re = re.compile(
+        rf"^\s*(AI|Assistant|Model|{re.escape(persona_name)})\s*:\s*",
+        re.IGNORECASE,
+    )
+    cleaned = prefix_re.sub("", text or "")
+    cleaned = cleaned.replace("**", "").replace("__", "")
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def looks_robotic(text: str) -> bool:
+    return bool(FORBIDDEN_IDENTITY_RE.search(text or ""))
