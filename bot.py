@@ -345,7 +345,6 @@ def main():
     app.add_handler(CommandHandler("code", code_cmd))
     app.add_handler(CommandHandler("prompt", prompt_cmd))  # <-- yahan
     app.add_handler(CommandHandler("img", img_cmd))
-    app.add_handler(MessageHandler(text_handler))
     app.add_handler(CommandHandler("lang", lang_cmd))
 
     app.run_polling(drop_pending_updates=True)
