@@ -20,6 +20,56 @@ from telegram.ext import (
     filters,
 )
 
+async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    text = (update.message.text or "").strip()
+    if not text:
+        return
+
+    text_lower = text.lower()
+    if text_lower == "prompt":
+        USER_MODE[uid] = "prompt"
+        await update.message.reply_text(
+            "Prompt mode ON (JSON codes only). Codes bhejo (e.g. NS5 L2 Z1) ya /roleplay se baat karo."
+        )
+        return
+
+    if text_lower in {"roleplay", "ruby", "exit", "back"}:
+        USER_MODE[uid] = "roleplay"
+        await _send_roleplay_reply(update, uid, "Hey Ruby")
+        return
+
+    matched, _, _ = extract_codes_only(text)
+    mode = USER_MODE.get(uid, "roleplay")
+
+    # Agar user ne JSON code bheja ya /prompt mode mein code request ki
+    if matched or (
+        mode == "prompt"
+        and re.search(r"\b(code|codes|prompt|ns\d+|l\d+|z\d+|y\d+|w\d+)\b", text_lower)
+    ):
+        USER_MODE[uid] = "prompt"
+        await update.message.reply_text(format_code_prompt_output(text)[:4000])
+        return
+
+    # Agar prompt mode mein plain text/words aayein to roleplay mein wapas switch karein
+    if mode == "prompt":
+        USER_MODE[uid] = "roleplay"
+        await update.message.reply_text(
+            "JSON code nahi mila, isliye Ruby roleplay mein wapas aa gayi. (Codes ke liye /prompt NS5 L2 Z1)"
+        )
+        await _send_roleplay_reply(update, uid, text)
+        return
+
+    if mode == "chat":
+        reply = await _call_gemini_safe(update, text, "You are a clear, helpful assistant.", 0.6)
+        await update.message.reply_text(reply[:4000])
+        return
+
+    await _send_roleplay_reply(update, uid, text)
+
+
 from roleplay import (
     DEFAULT_BOT_NAME,
     DEFAULT_VIBE,
