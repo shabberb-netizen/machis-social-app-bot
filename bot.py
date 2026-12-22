@@ -17,25 +17,26 @@ from telegram.ext import (
     filters,
 )
 
+from roleplay import (
+    DEFAULT_BOT_NAME,
+    DEFAULT_VIBE,
+    build_roleplay_prompt,
+    clean_roleplay_reply,
+    looks_robotic,
+)
+
 logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
     level=logging.INFO,
 )
-logger = logging.getLogger("telegram_bot")
+logger = logging.getLogger("ruby_bot")
 
-# --- Env Config (supports both TELEGRAM_BOT_TOKEN and BOT_TOKEN) ---
 BOT_TOKEN = (
     os.getenv("TELEGRAM_BOT_TOKEN")
     or os.getenv("BOT_TOKEN")
     or ""
 ).strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-
-async def send_ruby_voice(update, text: str, lang: str = "hi"):
-    buf = io.BytesIO()
-    gTTS(text=text[:600], lang=lang).write_to_fp(buf)
-    buf.seek(0)
-    await update.message.reply_voice(voice=buf)
 
 try:
     from model import get_model_config
@@ -49,7 +50,6 @@ except Exception:
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-# --- Plain Text Cleaner ---
 CLEAN_PLAIN_TEXT_RULE = (
     " Output plain text only. Never use **, ***, ###, ---, or > blockquotes."
 )
@@ -64,7 +64,7 @@ def clean_text(text: str) -> str:
     return text.strip()
 
 
-# --- Prompt Codes (Optional JSON + Built-in Fallback) ---
+# --- Prompt Codes ---
 _CODES_FILE = Path(__file__).with_name("prompt_codes.json")
 FALLBACK_CODES = {
     "L1": "Soft natural daylight with gentle shadows",
@@ -101,45 +101,152 @@ def expand_codes(text: str) -> str:
 
 
 # --- User State ---
-USER_MODE: dict[int, str] = {}
+USER_MODE: dict[int, str] = {}         # default roleplay for natural feel
+USER_NAME: dict[int, str] = {}
 USER_VIBE: dict[int, str] = {}
+USER_TONE: dict[int, str] = {}
+USER_VOICE: dict[int, bool] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
 
 
-def _ask_gemini(prompt: str, system_inst: str) -> str:
+def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str:
     if client is None:
-        return "Error: Railway Variables mein GEMINI_API_KEY missing hai."
+        return "GEMINI_API_KEY missing hai Railway Variables mein."
     try:
         resp = client.models.generate_content(
             model=TEXT_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
-                system_instruction=system_inst + CLEAN_PLAIN_TEXT_RULE
+                system_instruction=system_inst + CLEAN_PLAIN_TEXT_RULE,
+                temperature=temperature,
             ),
         )
-        return clean_text(resp.text or "") or "Koi response nahi mila."
+        return clean_text(resp.text or "") or "Hmm, ek second... phir se bolo?"
     except Exception as exc:
         logger.error("Gemini error: %s", exc)
-        return f"Gemini Error: {exc}"
+        return f"Connection mein thodi dikkat aayi: {exc}"
 
 
-# --- Handlers ---
+async def _maybe_send_voice(update: Update, text: str):
+    uid = update.effective_user.id
+    if not USER_VOICE.get(uid, False) or not update.message:
+        return
+    spoken = re.sub(r"[^\w\s\u0900-\u097F.,!?'-]", " ", text)
+    spoken = re.sub(r"\s+", " ", spoken).strip()[:450]
+    if not spoken:
+        return
+    try:
+        from gtts import gTTS
+
+        lang = "hi" if re.search(r"[\u0900-\u097F]|\b(main|tum|mera|kya|hai|hoon|jao|aao|pyar|jaan)\b", spoken, re.I) else "en"
+        buf = io.BytesIO()
+        gTTS(text=spoken, lang=lang).write_to_fp(buf)
+        buf.seek(0)
+        buf.name = "ruby_voice.mp3"
+        await update.message.reply_voice(voice=buf)
+    except Exception as exc:
+        logger.warning("Voice send failed: %s", exc)
+
+
+async def _send_roleplay_reply(update: Update, uid: int, text: str):
+    if not update.message:
+        return
+    name = USER_NAME.get(uid, DEFAULT_BOT_NAME)
+    vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
+    tone = USER_TONE.get(uid, "romantic")
+    hist = ROLEPLAY_HIST.get(uid, [])[-6:]
+
+    prompt, system_inst = build_roleplay_prompt(
+        user_text=text,
+        history=hist,
+        persona_name=name,
+        vibe=vibe,
+        tone=tone,
+    )
+    reply = clean_roleplay_reply(_ask_gemini(prompt, system_inst, temperature=0.92), name)
+
+    if looks_robotic(reply):
+        retry_prompt = (
+            f"Rewrite this strictly as {name} talking naturally to someone close. "
+            f"No AI/bot/assistant words at all. User said: {text}"
+        )
+        reply = clean_roleplay_reply(_ask_gemini(retry_prompt, system_inst, temperature=0.95), name)
+        if looks_robotic(reply):
+            reply = f"Main {name} hoon... tumhare saath yahin hoon. Batao aaj kya chal raha hai?"
+
+    hist.append(f"User: {text}")
+    hist.append(f"{name}: {reply}")
+    ROLEPLAY_HIST[uid] = hist[-8:]
+
+    await update.message.reply_text(reply[:4000])
+    await _maybe_send_voice(update, reply)
+
+
+# --- Command Handlers ---
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
     uid = update.effective_user.id
-    USER_MODE[uid] = "chat"
-    logger.info("/start received from user_id=%s", uid)
+    USER_MODE[uid] = "roleplay"
+    USER_NAME.setdefault(uid, DEFAULT_BOT_NAME)
+    USER_TONE.setdefault(uid, "romantic")
     await update.message.reply_text(
-        "Bot Ready!\n\n"
-        "Commands:\n"
-        "/chat <message> - AI Chat\n"
-        "/roleplay <message> - Roleplay Mode\n"
-        "/vibe <character> - Roleplay character set karein\n"
-        "/reset - Roleplay memory clear karein\n"
-        "/code <text> - Prompt codes expand karein\n"
-        "/img <prompt> - Image banayein"
+        "Hey... main Ruby hoon. Seedha baat karo ya commands use karo:\n"
+        "/roleplay <msg> - Ruby mode\n"
+        "/vibe <deep|romantic|care|flirty> - Mood/tone badlo\n"
+        "/voice <on|off> - Voice note replies\n"
+        "/chat <msg> - Normal assistant chat\n"
+        "/reset - Memory clear\n"
+        "/code <text> - Prompt codes\n"
+        "/img <prompt> - Image generation"
     )
+
+
+async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    USER_MODE[uid] = "roleplay"
+    text = " ".join(context.args).strip()
+    if not text:
+        await update.message.reply_text("Ruby yahin hai... bolo kya baat karni hai?")
+        return
+    await _send_roleplay_reply(update, uid, text)
+
+
+async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    raw = " ".join(context.args).strip()
+    if not raw:
+        await update.message.reply_text("Use: /vibe deep | romantic | care | flirty")
+        return
+    key = raw.lower()
+    if key in {"deep", "romantic", "care", "flirty"}:
+        USER_TONE[uid] = key
+        USER_VIBE[uid] = DEFAULT_VIBE
+    else:
+        USER_VIBE[uid] = raw
+    USER_MODE[uid] = "roleplay"
+    ROLEPLAY_HIST[uid] = []
+    await update.message.reply_text(f"Ruby ka mood set ho gaya: {raw}")
+
+
+async def voice_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    uid = update.effective_user.id
+    arg = (" ".join(context.args)).strip().lower()
+    if arg in {"on", "1", "true", "yes"}:
+        USER_VOICE[uid] = True
+        await update.message.reply_text("Voice replies ON.")
+    elif arg in {"off", "0", "false", "no"}:
+        USER_VOICE[uid] = False
+        await update.message.reply_text("Voice replies OFF.")
+    else:
+        cur = "ON" if USER_VOICE.get(uid, False) else "OFF"
+        await update.message.reply_text(f"Voice replies abhi {cur} hain. Use /voice on ya /voice off.")
 
 
 async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -149,24 +256,10 @@ async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "chat"
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text("Chat mode ON. Ab koi bhi message bhejein.")
+        await update.message.reply_text("Chat mode ON. Koi sawaal poochho.")
         return
-    reply = _ask_gemini(text, "You are a helpful, friendly AI assistant.")
+    reply = _ask_gemini(text, "You are a clear, helpful assistant.", temperature=0.6)
     await update.message.reply_text(reply[:4000])
-
-
-async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    uid = update.effective_user.id
-    vibe = " ".join(context.args).strip()
-    if not vibe:
-        await update.message.reply_text("Example: /vibe friendly best friend")
-        return
-    USER_VIBE[uid] = vibe
-    USER_MODE[uid] = "roleplay"
-    ROLEPLAY_HIST[uid] = []
-    await update.message.reply_text(f"Roleplay vibe set ho gaya: {vibe}")
 
 
 async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -174,42 +267,7 @@ async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     uid = update.effective_user.id
     ROLEPLAY_HIST[uid] = []
-    await update.message.reply_text("Roleplay history clear ho gayi.")
-
-try:
-    from roleplay import DEFAULT_BOT_NAME, DEFAULT_VIBE, build_roleplay_prompt, clean_roleplay_reply
-except Exception:
-    DEFAULT_BOT_NAME = "Ruby"
-    DEFAULT_VIBE = "You are Ruby, a warm, natural, expressive conversational companion."
-    def build_roleplay_prompt(user_text, history, persona_name=DEFAULT_BOT_NAME, vibe=DEFAULT_VIBE):
-        recent = history[-6:] + [f"User: {user_text}"]
-        return "\n".join(recent), f"Your name is {persona_name}. {vibe}"
-    def clean_roleplay_reply(text):
-        return re.sub(r"^\s*(AI|Assistant)\s*:\s*", "", text or "", flags=re.IGNORECASE).strip()
-
-async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    uid = update.effective_user.id
-    USER_MODE[uid] = "roleplay"
-    text = " ".join(context.args).strip()
-    if not text:
-        await update.message.reply_text("Roleplay mode ON. Ab apna dialogue bhejein.")
-        return
-    await _send_roleplay_reply(update, uid, text)
-
-
-async def _send_roleplay_reply(update: Update, uid: int, text: str):
-    vibe = USER_VIBE.get(uid, "warm, expressive, natural conversational companion")
-    hist = ROLEPLAY_HIST.get(uid, [])[-6:]
-    hist.append(f"User: {text}")
-    reply = _ask_gemini(
-        "\n".join(hist),
-        f"Stay in character as: {vibe}. Reply naturally in the user's language.",
-    )
-    hist.append(f"AI: {reply}")
-    ROLEPLAY_HIST[uid] = hist[-8:]
-    await update.message.reply_text(reply[:4000])
+    await update.message.reply_text("Baat-cheet ki history clear kar di.")
 
 
 async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -227,15 +285,13 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     raw_prompt = " ".join(context.args).strip()
     if not raw_prompt:
-        await update.message.reply_text("Example: /img beautiful portrait L2")
+        await update.message.reply_text("Example: /img warm portrait L2")
         return
     if client is None:
-        await update.message.reply_text("Error: GEMINI_API_KEY missing hai.")
+        await update.message.reply_text("GEMINI_API_KEY missing hai.")
         return
-
     final_prompt = expand_codes(raw_prompt)
-    await update.message.reply_text("Image bana raha hoon...")
-
+    await update.message.reply_text("Image bana rahi hoon...")
     try:
         res = client.models.generate_images(
             model=IMAGE_MODEL,
@@ -243,8 +299,7 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             config=types.GenerateImagesConfig(number_of_images=1),
         )
         if res.generated_images:
-            img_bytes = res.generated_images[0].image.image_bytes
-            bio = io.BytesIO(img_bytes)
+            bio = io.BytesIO(res.generated_images[0].image.image_bytes)
             bio.name = "output.jpg"
             await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
             return
@@ -261,41 +316,36 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (update.message.text or "").strip()
     if not text:
         return
-    if USER_MODE.get(uid) == "roleplay":
-        await _send_roleplay_reply(update, uid, text)
-    else:
-        reply = _ask_gemini(text, "You are a helpful, friendly AI assistant.")
+    if USER_MODE.get(uid, "roleplay") == "chat":
+        reply = _ask_gemini(text, "You are a clear, helpful assistant.", temperature=0.6)
         await update.message.reply_text(reply[:4000])
+    else:
+        await _send_roleplay_reply(update, uid, text)
 
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     err = context.error
     if isinstance(err, Conflict):
-        logger.error("Telegram Conflict: dusri jagah bhi yahi bot token polling chala raha hai.")
+        logger.error("Telegram Conflict: kahin aur bhi yahi token chal raha hai.")
     elif isinstance(err, InvalidToken):
-        logger.error("Telegram InvalidToken: bot token galat ya expired hai.")
+        logger.error("Telegram InvalidToken: token check karein.")
     else:
-        logger.error("Unhandled bot error: %s", err)
+        logger.error("Bot error: %s", err)
 
 
 def main():
     if not BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN or BOT_TOKEN missing in Railway Variables!")
 
-    logger.info(
-        "Starting bot... TEXT_MODEL=%s IMAGE_MODEL=%s GEMINI_KEY=%s",
-        TEXT_MODEL,
-        IMAGE_MODEL,
-        "SET" if GEMINI_API_KEY else "MISSING",
-    )
-
+    logger.info("Starting Ruby bot... TEXT_MODEL=%s IMAGE_MODEL=%s", TEXT_MODEL, IMAGE_MODEL)
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_error_handler(error_handler)
 
     app.add_handler(CommandHandler("start", start_cmd))
-    app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
     app.add_handler(CommandHandler("vibe", vibe_cmd))
+    app.add_handler(CommandHandler("voice", voice_cmd))
+    app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(CommandHandler("code", code_cmd))
     app.add_handler(CommandHandler("img", img_cmd))
