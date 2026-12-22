@@ -352,7 +352,7 @@ def main():
 
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
-    app.add_handler(CommandHandler("vibe", vibe_cmd))l
+    app.add_handler(CommandHandler("vibe", vibe_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(CommandHandler("code", code_cmd))
