@@ -31,9 +31,6 @@ BOT_TOKEN = (
 ).strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-import io
-from gtts import gTTS
-
 async def send_ruby_voice(update, text: str, lang: str = "hi"):
     buf = io.BytesIO()
     gTTS(text=text[:600], lang=lang).write_to_fp(buf)
