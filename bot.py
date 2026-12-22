@@ -335,7 +335,7 @@ def main():
         raise RuntimeError("TELEGRAM_BOT_TOKEN or BOT_TOKEN missing in Railway Variables!")
 
     logger.info("Starting Ruby bot... TEXT_MODEL=%s IMAGE_MODEL=%s", TEXT_MODEL, IMAGE_MODEL)
-    app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
