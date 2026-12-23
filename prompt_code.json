@@ -32,6 +32,12 @@ CODES: dict[str, str] = {
         "100% identical copy across image 1 and image 2, locked face identity, "
         "exact same outfit, pose, camera lens, lighting, background, zero variation"
     ),
+
+{
+  "L1": "Soft natural daylight with gentle shadows",
+  "L2": "Warm golden hour sunlight with soft glow",
+  "NS5": "embroidered net saree",
+  "Z1": "full-body wide frame"
 }
 
 
