@@ -62,6 +62,44 @@ GEMINI_TIMEOUT_SEC = 25.0
 SUPPORTED_LANGS = ("auto", "hinglish", "hindi", "telugu", "english")
 
 
+def match_codes_smart(raw_text: str) -> tuple[list[tuple[str, str]], list[str]]:
+    matched, unknown, _ = extract_codes_only(raw_text)
+    if matched:
+        return matched, unknown
+
+    words = {w.lower() for w in re.findall(r"[a-zA-Z]{3,}", raw_text or "")}
+    stop = {
+        "can", "you", "create", "creat", "prompt", "woman", "girl",
+        "with", "in", "and", "the", "for", "of", "doing", "body",
+    }
+    keywords = words - stop
+    if not keywords:
+        return [], unknown
+
+    scored: list[tuple[int, str, str]] = []
+    for code, desc in ALL_CODES.items():
+        desc_words = set(re.findall(r"[a-zA-Z]{3,}", desc.lower()))
+        score = len(keywords & desc_words)
+        if score > 0:
+            scored.append((score, code, desc))
+
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return [(c, d) for _, c, d in scored[:5]], unknown
+
+
+def format_code_prompt_output(raw_text: str) -> str:
+    matched, unknown = match_codes_smart(raw_text)
+    if not matched:
+        return ""  # empty = fallback to normal chat
+    merged = ", ".join(desc for _, desc in matched)
+    lines = [
+        f"Codes: {', '.join(c for c, _ in matched)}",
+        f"Prompt: {merged}",
+    ]
+    if unknown:
+        lines.append(f"Other tags: {', '.join(unknown)}")
+    return "\n".join(lines)
+
 def clean_text(text: str) -> str:
     text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
     text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
