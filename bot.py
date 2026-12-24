@@ -21,7 +21,7 @@ from telegram.ext import (
     filters,
 )
 
-from prompt_engine import promptEngine
+from prompt_engine import PromptEngine
 from roleplay import (
     DEFAULT_BOT_NAME,
     DEFAULT_VIBE,
