@@ -22,14 +22,23 @@ class PromptEngine:
         self.reload()
 
     def reload(self) -> dict[str, str]:
+        def reload(self) -> dict[str, str]:
         target = self.codes_file
-        if not target.exists() and FALLBACK_CODES_FILE.exists():
-            target = FALLBACK_CODES_FILE
         if not target.exists():
             self.codes = {}
             return self.codes
 
-        raw = json.loads(target.read_text(encoding="utf-8"))
+        raw_text = target.read_text(encoding="utf-8-sig").strip()
+        if not raw_text:
+            self.codes = {}
+            return self.codes
+
+        try:
+            raw = json.loads(raw_text)
+        except json.JSONDecodeError:
+            self.codes = {}
+            return self.codes
+
         if not isinstance(raw, dict):
             self.codes = {}
             return self.codes
@@ -40,6 +49,7 @@ class PromptEngine:
             if str(k).strip()
         }
         return self.codes
+
 
     def expand_text(self, text: str) -> str:
         if not text or not self.codes:
