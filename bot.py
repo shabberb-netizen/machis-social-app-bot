@@ -25,7 +25,7 @@ from pathlib import Path
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, CommandHandler, CallbackQueryHandler, MessageHandler, filters
 
-from prompt_engine import PromptEngine
+from prompt_engine.py import PromptEngine
 
 BASE_DIR = Path(__file__).resolve().parent
 MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
