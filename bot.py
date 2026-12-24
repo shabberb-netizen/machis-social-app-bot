@@ -25,7 +25,7 @@ from pathlib import Path
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, CommandHandler, CallbackQueryHandler, MessageHandler, filters
 
-from Prompt_engine import PromptEngine
+from prompt_engine import promptEngine
 
 
 BASE_DIR = Path(__file__).resolve().parent
