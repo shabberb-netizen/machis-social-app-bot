@@ -1,25 +1,9 @@
-import json
-import re
-from pathlib import Path
-
-BASE_DIR = Path(__file__).resolve().parent
-RAW_FILE = BASE_DIR / "raw_codes_dump.txt"
-OUT_FILE = BASE_DIR / "prompt_codes.json"
-
-codes: dict[str, str] = {
-    "LOCK100": (
-        "100% identical copy across image 1 and image 2, locked face identity, "
-        "exact same outfit, pose, camera lens, lighting, background, zero variation"
-    ),
-    {
+ {
   "LOCK100": "100% identical copy across reference and output, locked identity, consistent outfit, lens, lighting, and setting",
   "NS5": "embroidered net saree",
-  "BW1": "classic black two-piece bikini, editorial beach styling",
-  "CA1": "top view, overhead bird-eye camera angle",
   "CL85": "85mm portrait lens, soft background bokeh",
   "BG1": "middle-class Indian bedroom, natural light",
   "Z1": "full-body wide frame"
-}
     "BW1": "classic black two-piece bikini, editorial beach styling",
     "BW2": "pastel two-piece bikini with sheer cover-up",
     "BW3": "halter-neck bikini set, clean pool lighting",
