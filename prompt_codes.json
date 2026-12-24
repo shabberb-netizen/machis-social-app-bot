@@ -11,6 +11,15 @@ codes: dict[str, str] = {
         "100% identical copy across image 1 and image 2, locked face identity, "
         "exact same outfit, pose, camera lens, lighting, background, zero variation"
     ),
+    {
+  "LOCK100": "100% identical copy across reference and output, locked identity, consistent outfit, lens, lighting, and setting",
+  "NS5": "embroidered net saree",
+  "BW1": "classic black two-piece bikini, editorial beach styling",
+  "CA1": "top view, overhead bird-eye camera angle",
+  "CL85": "85mm portrait lens, soft background bokeh",
+  "BG1": "middle-class Indian bedroom, natural light",
+  "Z1": "full-body wide frame"
+}
     "BW1": "classic black two-piece bikini, editorial beach styling",
     "BW2": "pastel two-piece bikini with sheer cover-up",
     "BW3": "halter-neck bikini set, clean pool lighting",
@@ -65,31 +74,3 @@ codes: dict[str, str] = {
     "PL2": "resort pool deck with loungers and umbrellas",
     "PL3": "night-lit swimming pool with blue reflections",
 }
-
-if RAW_FILE.exists():
-    text = RAW_FILE.read_text(encoding="utf-8-sig")
-
-    # 1. Matches lines like "• A1: desc", "1. W1 – desc", "NS1 – desc", "CL1 – desc"
-    line_re = re.compile(
-        r"(?:^|\n)\s*(?:\d+\.\s*)?[•*-]?\s*([A-Z]{1,4}\d{1,3})\s*[:\-–—]+\s*(.+)",
-        re.IGNORECASE,
-    )
-    for k, v in line_re.findall(text):
-        key = k.strip().upper()
-        val = v.strip().rstrip(",").strip('"').strip("'")
-        if key and val and not val.lower().startswith("http"):
-            codes[key] = val
-
-    # 2. Also pulls any clean "KEY": "VAL" pairs inside JSON-like snippets
-    pair_re = re.compile(r'"([A-Z]{1,4}\d{1,3}|LOCK100)"\s*:\s*"([^"\n\r]+)"', re.IGNORECASE)
-    for k, v in pair_re.findall(text):
-        key = k.strip().upper()
-        val = v.strip()
-        if key and val:
-            codes[key] = val
-
-OUT_FILE.write_text(
-    json.dumps(codes, indent=2, ensure_ascii=False),
-    encoding="utf-8",
-)
-print(f"Wrote {len(codes)} codes to {OUT_FILE}")
