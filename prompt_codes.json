@@ -1,4 +1,13 @@
- {
+ {{
+  "lock_identity": "100% identical copy across reference and output, locked face identity, consistent outfit, lens, lighting, and setting",
+  "net_saree": "embroidered net saree, soft drape, natural folds",
+  "bikini_black": "classic black two-piece bikini,net bikini,editorial beach styling",
+  "golden_hour": "warm golden hour sunlight with soft glow",
+  "studio_light": "clean soft studio lighting, balanced shadows",
+  "wide_frame": "full-body wide frame, natural proportions",
+  "portrait_85mm": "85mm portrait lens, soft background bokeh"
+}
+
   "LOCK100": "100% identical copy across reference and output, locked identity, consistent outfit, lens, lighting, and setting",
   "NS5": "embroidered net saree",
   "CL85": "85mm portrait lens, soft background bokeh",
