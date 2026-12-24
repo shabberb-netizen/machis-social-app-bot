@@ -18,8 +18,172 @@ from telegram.ext import (
     CommandHandler,
     ContextTypes,
     MessageHandler,
-    filters,
 )
+import os
+import json
+from pathlib import Path
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import ContextTypes, CommandHandler, CallbackQueryHandler, MessageHandler, filters
+
+from prompt_engine import PromptEngine
+
+BASE_DIR = Path(__file__).resolve().parent
+MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
+LANG_STATE_FILE = BASE_DIR / "user_languages.json"
+
+BRAND_NAME = "Machis"
+SUPPORTED_LANGUAGES = {
+    "hi": "Hindi (हिंदी)",
+    "te": "Telugu (తెలుగు)",
+    "ta": "Tamil (தமிழ்)",
+    "kn": "Kannada (ಕನ್ನಡ)",
+    "ml": "Malayalam (മലയാളം)",
+    "en": "English",
+}
+
+prompt_engine = PromptEngine(BASE_DIR / "prompt_codes.json")
+
+
+def is_bot_updating() -> bool:
+    env_flag = os.getenv("BOT_UPDATING", "").strip().lower() in {"1", "true", "yes", "on"}
+    return env_flag or MAINTENANCE_FILE.exists()
+
+
+def _load_user_langs() -> dict[str, str]:
+    if not LANG_STATE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(LANG_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_user_lang(user_id: int, lang_code: str) -> None:
+    state = _load_user_langs()
+    state[str(user_id)] = lang_code
+    LANG_STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def get_user_lang(user_id: int) -> str:
+    lang = _load_user_langs().get(str(user_id), "hi")
+    return lang if lang in SUPPORTED_LANGUAGES else "hi"
+
+
+def sanitize_brand_text(text: str) -> str:
+    # Prevents "AI" name leaks in replies while keeping Machis identity
+    replacements = [
+        ("as an AI", f"as {BRAND_NAME}"),
+        ("AI assistant", f"{BRAND_NAME} assistant"),
+        ("Google AI", BRAND_NAME),
+        ("Gemini AI", BRAND_NAME),
+    ]
+    out = text
+    for old, new in replacements:
+        out = out.replace(old, new)
+    return out
+
+
+def build_gemini_system_instruction(mode: str, lang_code: str) -> str:
+    lang_label = SUPPORTED_LANGUAGES.get(lang_code, "Hindi")
+    base = (
+        f"Your name is {BRAND_NAME}. Never call yourself an AI or mention underlying model names. "
+        f"Always reply naturally in {lang_label}."
+    )
+    if mode == "roleplay":
+        return f"{base} Stay in character for conversational roleplay while keeping responses grounded."
+    return f"{base} Be helpful, clear, and concise for chat and prompt guidance."
+
+
+async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    keyboard = [
+        [
+            InlineKeyboardButton("हिंदी", callback_data="lang_hi"),
+            InlineKeyboardButton("తెలుగు", callback_data="lang_te"),
+        ],
+        [
+            InlineKeyboardButton("தமிழ்", callback_data="lang_ta"),
+            InlineKeyboardButton("ಕನ್ನಡ", callback_data="lang_kn"),
+        ],
+        [
+            InlineKeyboardButton("മലയാളം", callback_data="lang_ml"),
+            InlineKeyboardButton("English", callback_data="lang_en"),
+        ],
+    ]
+    await update.message.reply_text(
+        f"{BRAND_NAME} ki language chunein:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def lang_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.from_user:
+        return
+    await query.answer()
+    code = query.data.replace("lang_", "", 1)
+    if code in SUPPORTED_LANGUAGES:
+        _save_user_lang(query.from_user.id, code)
+        await query.edit_message_text(f"{BRAND_NAME} language set: {SUPPORTED_LANGUAGES[code]}")
+
+
+async def reload_codes_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    codes = prompt_engine.reload()
+    await update.message.reply_text(f"{BRAND_NAME}: {len(codes)} prompt codes reloaded.")
+
+
+async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    arg = (context.args[0].lower() if context.args else "").strip()
+    if arg in {"on", "repair", "updating"}:
+        MAINTENANCE_FILE.write_text("updating", encoding="utf-8")
+        await update.message.reply_text("Repair/updating mode ON.")
+    elif arg in {"off", "live"}:
+        if MAINTENANCE_FILE.exists():
+            MAINTENANCE_FILE.unlink()
+        await update.message.reply_text(f"{BRAND_NAME} is live again.")
+    else:
+        status = "ON (repair/updating)" if is_bot_updating() else "OFF (live)"
+        await update.message.reply_text(f"Status: {status}. Use /repair on or /repair off")
+
+
+async def unified_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.message.text or not update.effective_user:
+        return
+
+    # 1. Repair / updating gate
+    if is_bot_updating():
+        await update.message.reply_text(
+            f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
+        )
+        return
+
+    text = update.message.text.strip()
+    mode = context.user_data.get("mode", "chat")  # "chat" | "roleplay" | "prompt"
+    lang_code = get_user_lang(update.effective_user.id)
+
+    # 2. Prompt mode uses prompt_engine.py + prompt_codes.json
+    if mode == "prompt":
+        final_prompt, matched, unknown = prompt_engine.build_image_prompt(text)
+        if not matched:
+            await update.message.reply_text("No matching codes found in prompt_codes.json.")
+            return
+        reply = f"Codes: {', '.join(matched)}\nPrompt: {final_prompt}"
+        if unknown:
+            reply += f"\nUnknown: {', '.join(unknown)}"
+        await update.message.reply_text(reply[:4000])
+        return
+
+    # 3. Chat / Roleplay uses Gemini with Machis identity + selected Indian language
+    system_instruction = build_gemini_system_instruction(mode, lang_code)
+    raw_reply = await generate_gemini_reply(system_instruction=system_instruction, user_text=text)
+    await update.message.reply_text(sanitize_brand_text(raw_reply)[:4000])
+
 
 from roleplay import (
     DEFAULT_BOT_NAME,
