@@ -493,7 +493,7 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "prompt"
     raw = " ".join(context.args).strip()
     if not raw:
-        await update.message.reply_text("Example: /image prompt) 
+        await update.message.reply_text("Example: /image prompt")
         return
     await update.message.reply_text(format_code_prompt_output(raw)[:4000])
 
