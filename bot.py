@@ -161,15 +161,6 @@ def reload_codes() -> dict[str, str]:
     return prompt_engine.reload()
 
 
-def format_text_prompt_output(raw_text: str) -> str:
-    final_prompt, matched_keys = prompt_engine.build_text_prompt(raw_text)
-    if not final_prompt:
-        return "Example: /prompt net saree golden hour"
-    if matched_keys:
-        return f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
-    return f"Prompt: {final_prompt}"
-
-
 def clean_text(text: str) -> str:
     text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
     text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
@@ -301,6 +292,42 @@ async def _send_chat_reply(update: Update, uid: int, text: str):
     lang_code = get_user_lang(uid)
     sys_inst = build_gemini_system_instruction("chat", lang_code)
     reply = await generate_gemini_reply(sys_inst, text, update=update, temperature=0.65)
+    await update.message.reply_text(reply[:4000])
+
+
+async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
+    if not update.message:
+        return
+
+    cleaned = " ".join((raw_text or "").strip().split())
+    if not cleaned:
+        await update.message.reply_text("Example: /prompt net saree golden hour")
+        return
+
+    mixed_base, matched_keys = prompt_engine.build_text_prompt(cleaned)
+    mixed_input = mixed_base or cleaned
+    logger.info("PROMPT_DEBUG uid=%s keys=%s mixed_len=%s", uid, matched_keys, len(mixed_input))
+
+    sys_inst = (
+        "You are an image prompt builder. Combine the user's text and preset hints "
+        "into one rich, clear photography/image generation prompt in plain English. "
+        "Do not add explanations, headings, or markdown."
+    )
+    user_payload = (
+        f"User input: {cleaned}\n"
+        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
+        f"Combined base: {mixed_input}"
+    )
+
+    final_prompt = await generate_gemini_reply(
+        sys_inst, user_payload, update=update, temperature=0.7
+    )
+
+    if matched_keys:
+        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
+    else:
+        reply = f"Prompt: {final_prompt}"
+
     await update.message.reply_text(reply[:4000])
 
 
@@ -466,7 +493,7 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Prompt mode ON. Example: /prompt net saree golden hour")
         return
 
-    await update.message.reply_text(format_text_prompt_output(raw)[:4000])
+    await _send_prompt_builder_reply(update, uid, raw)
 
 
 async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -585,7 +612,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
 
     if mode == "prompt":
-        await update.message.reply_text(format_text_prompt_output(text)[:4000])
+        await _send_prompt_builder_reply(update, uid, text)
         return
     if mode == "roleplay":
         await _send_roleplay_reply(update, uid, text)
