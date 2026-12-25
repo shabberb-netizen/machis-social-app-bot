@@ -698,7 +698,9 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     async with USER_LOCKS[uid]:
         tg_file = await voice.get_file()
-        audio_bytes = bytes(await tg_file.download_asbytearray())
+        buf = io.BytesIO()
+        await tg_file.download_to_memory(out=buf)
+        audio_bytes = buf.getvalue()
         mime_type = voice.mime_type or "audio/ogg"
 
         lang_code = get_user_lang(uid)
