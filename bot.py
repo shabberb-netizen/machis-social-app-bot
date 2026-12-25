@@ -135,20 +135,6 @@ def build_gemini_system_instruction(mode: str, lang_code: str) -> str:
     return f"{base} Be helpful, clear, and concise for chat and prompt guidance."
 
 
-# --- Codes Helper (uses PromptEngine + prompt_codes.json) ---
-FALLBACK_CODES: dict[str, str] = {
-    "L1": "Soft natural daylight with gentle shadows",
-    "L2": "Warm golden hour sunlight with soft glow",
-    "NS1": "soft sheer net saree",
-    "NS5": "embroidered net saree",
-    "Z1": "full-body wide frame",
-    "Y1": "mountain pose",
-    "W1": "walking toward camera",
-}
-
-_CODE_RE = re.compile(r"\b(LOCK100|[A-Z]{1,3}\d{1,3})\b", re.IGNORECASE)
-
-
 def get_all_codes() -> dict[str, str]:
     merged = dict(FALLBACK_CODES)
     merged.update(getattr(prompt_engine, "codes", {}))
@@ -507,7 +493,7 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "prompt"
     raw = " ".join(context.args).strip()
     if not raw:
-        await update.message.reply_text("Prompt mode ON. Example: /prompt NS5 L2 Z1")
+        await update.message.reply_text("Example: /image prompt) 
         return
     await update.message.reply_text(format_code_prompt_output(raw)[:4000])
 
