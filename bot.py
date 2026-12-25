@@ -529,8 +529,8 @@ async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         status = "ON (repair/updating)" if is_bot_updating() else "OFF (live)"
         await update.message.reply_text(f"Status: {status}. Use /repair on or /repair off")
-
 final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
+
 
 async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
