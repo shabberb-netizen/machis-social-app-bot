@@ -524,6 +524,11 @@ async def reloadcodes_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     codes = reload_codes()
     await update.message.reply_text(f"{BRAND_NAME}: {len(codes)} prompt codes reloaded.")
 
+    
+    mode = USER_MODE.get(uid, "chat")
+    logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
+    if mode == "prompt":
+
 
 async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
