@@ -154,10 +154,8 @@ def get_all_codes() -> dict[str, str]:
     merged.update(getattr(prompt_engine, "codes", {}))
     return merged
 
-
 def reload_codes() -> dict[str, str]:
-    prompt_engine.reload()
-    return get_all_codes()
+    return prompt_engine.reload()
 
 
 def extract_codes_only(raw_text: str) -> tuple[list[tuple[str, str]], list[str], str]:
@@ -186,21 +184,13 @@ def expand_codes(text: str) -> str:
     return _CODE_RE.sub(lambda m: codes_map.get(m.group(0).upper(), m.group(0)), text)
 
 
-def format_code_prompt_output(raw_text: str) -> str:
-    matched, unknown, merged_prompt = extract_codes_only(raw_text)
-    if not matched:
-        msg = "prompt_codes.json mein koi matching code nahi mila."
-        if unknown:
-            msg += f"\nUnknown codes: {', '.join(unknown)}"
-        msg += "\nExample: /prompt NS5 L2 Z1"
-        return msg
-    lines = [
-        f"Codes: {', '.join(c for c, _ in matched)}",
-        f"Prompt: {merged_prompt}",
-    ]
-    if unknown:
-        lines.append(f"Ignored (not in JSON): {', '.join(unknown)}")
-    return "\n".join(lines)
+def format_text_prompt_output(raw_text: str) -> str:
+    final_prompt, matched_keys = prompt_engine.build_text_prompt(raw_text)
+    if not final_prompt:
+        return "Example: /prompt net saree golden hour"
+    if matched_keys:
+        return f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
+    return f"Prompt: {final_prompt}"
 
 
 def clean_text(text: str) -> str:
@@ -554,6 +544,7 @@ async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         status = "ON (repair/updating)" if is_bot_updating() else "OFF (live)"
         await update.message.reply_text(f"Status: {status}. Use /repair on or /repair off")
 
+final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
 
 async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
