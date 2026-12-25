@@ -37,6 +37,7 @@ CODES_FILE = BASE_DIR / "prompt_codes.json"
 FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
 BRAND_NAME = "Machis"
+LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
 SUPPORTED_LANGUAGES = {
     "hi": "Hindi (हिंदी)",
     "te": "Telugu (తెలుగు)",
@@ -132,6 +133,43 @@ def track_user(uid: int) -> int:
     return len(users)
 
 
+# --- User State ---
+USER_MODE: dict[int, str] = {}       # chat | roleplay | prompt
+USER_NAME: dict[int, str] = {}
+USER_VIBE: dict[int, str] = {}
+USER_TONE: dict[int, str] = {}
+ROLEPLAY_HIST: dict[int, list[str]] = {}
+USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+async def log_activity(
+    context: ContextTypes.DEFAULT_TYPE,
+    update: Update,
+    action: str,
+    detail: str = "",
+) -> None:
+    if not LOG_CHAT_ID:
+        return
+    user = update.effective_user
+    if not user:
+        return
+    uid = user.id
+    username = f"@{user.username}" if user.username else "NoUsername"
+    name = (user.first_name or "").strip()
+    mode = USER_MODE.get(uid, "chat")
+    chat_type = update.effective_chat.type if update.effective_chat else "unknown"
+    msg = (
+        f"User: {name} ({username})\n"
+        f"ID: {uid} | Chat: {chat_type} | Mode: {mode}\n"
+        f"Action: {action}\n"
+        f"Text: {detail[:500]}"
+    )
+    try:
+        await context.bot.send_message(chat_id=int(LOG_CHAT_ID), text=msg)
+    except Exception as exc:
+        logger.warning("Log send failed: %s", exc)
+
+
 def sanitize_brand_text(text: str) -> str:
     replacements = [
         ("as an AI", f"as {BRAND_NAME}"),
@@ -168,15 +206,6 @@ def clean_text(text: str) -> str:
     text = text.replace("**", "").replace("__", "")
     text = re.sub(r"\n{3,}", "\n\n", text)
     return sanitize_brand_text(text).strip()
-
-
-# --- User State ---
-USER_MODE: dict[int, str] = {}       # chat | roleplay | prompt
-USER_NAME: dict[int, str] = {}
-USER_VIBE: dict[int, str] = {}
-USER_TONE: dict[int, str] = {}
-ROLEPLAY_HIST: dict[int, list[str]] = {}
-USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
@@ -381,6 +410,7 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     uid = update.effective_user.id
     track_user(uid)
+    await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
         f"{BRAND_NAME} ready hai. Mode aur Indian language chunein:\n"
@@ -489,6 +519,7 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     track_user(uid)
     USER_MODE[uid] = "prompt"
     raw = " ".join(context.args).strip()
+    await log_activity(context, update, "/prompt", raw)
     if not raw:
         await update.message.reply_text("Prompt mode ON. Example: /prompt net saree golden hour")
         return
@@ -561,6 +592,7 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user:
         track_user(update.effective_user.id)
     raw_prompt = " ".join(context.args).strip()
+    await log_activity(context, update, "/img", raw_prompt)
     if not raw_prompt:
         await update.message.reply_text("Example: /img net saree golden hour")
         return
@@ -610,6 +642,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     mode = USER_MODE.get(uid, "chat")
     logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
+    await log_activity(context, update, "TEXT", text)
 
     if mode == "prompt":
         await _send_prompt_builder_reply(update, uid, text)
