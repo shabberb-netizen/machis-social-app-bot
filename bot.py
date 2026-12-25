@@ -448,6 +448,26 @@ async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await _send_chat_reply(update, uid, text)
 
+async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+
+    uid = update.effective_user.id
+    USER_MODE[uid] = "prompt"
+    raw = " ".join(context.args).strip()
+    if not raw:
+        await update.message.reply_text("Prompt mode ON. Example: /prompt net saree golden hour")
+        return
+
+    final_prompt, matched_keys = prompt_engine.build_text_prompt(raw)
+    if matched_keys:
+        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
+    else:
+        reply = f"Prompt: {final_prompt}"
+    await update.message.reply_text(reply[:4000])
 
 async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
@@ -539,6 +559,35 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not raw_prompt:
         await update.message.reply_text("Example: /img net saree golden hour")
         return
+async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(
+            f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
+        )
+        return
+
+    uid = update.effective_user.id
+    text = (update.message.text or "").strip()
+    if not text:
+        return
+
+    mode = USER_MODE.get(uid, "chat")
+    if mode == "prompt":
+        final_prompt, matched_keys = prompt_engine.build_text_prompt(text)
+        if matched_keys:
+            reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
+        else:
+            reply = f"Prompt: {final_prompt}"
+        await update.message.reply_text(reply[:4000])
+        return
+
+    if mode == "roleplay":
+        await _send_roleplay_reply(update, uid, text)
+        return
+
+    await _send_chat_reply(update, uid, text)
 
     final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
     # ... aage image generate karne ka code
