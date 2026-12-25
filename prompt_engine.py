@@ -11,6 +11,9 @@ class PromptEngine:
         self.codes_file = Path(codes_file) if codes_file else DEFAULT_CODES_FILE
         self.presets: dict[str, str] = {}
         self.reload()
+        
+def reload_codes() -> dict[str, str]:
+    return prompt_engine.reload()
 
     def reload(self) -> dict[str, str]:
         if not self.codes_file.exists():
