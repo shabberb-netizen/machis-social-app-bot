@@ -41,6 +41,29 @@ FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
 BRAND_NAME = "Machis"
 LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
+
+VOICE_MAP_FEMALE = {
+    "hi": "hi-IN-SwaraNeural",
+    "hinglish": "hi-IN-SwaraNeural",
+    "te": "te-IN-ShrutiNeural",
+    "ta": "ta-IN-PallaviNeural",
+    "kn": "kn-IN-SapnaNeural",
+    "ml": "ml-IN-SobhanaNeural",
+    "en": "en-IN-NeerjaNeural",
+    "auto": "hi-IN-SwaraNeural",
+}
+
+VOICE_MAP_MALE = {
+    "hi": "hi-IN-MadhurNeural",
+    "hinglish": "hi-IN-MadhurNeural",
+    "te": "te-IN-MohanNeural",
+    "ta": "ta-IN-ValluvarNeural",
+    "kn": "kn-IN-GaganNeural",
+    "ml": "ml-IN-MidhunNeural",
+    "en": "en-IN-PrabhatNeural",
+    "auto": "hi-IN-MadhurNeural",
+}
+
 SUPPORTED_LANGUAGES = {
     "hi": "Hindi (हिंदी)",
     "te": "Telugu (తెలుగు)",
@@ -171,6 +194,27 @@ async def log_activity(
         await context.bot.send_message(chat_id=int(LOG_CHAT_ID), text=msg)
     except Exception as exc:
         logger.warning("Log send failed: %s", exc)
+
+
+async def _text_to_voice_bytes(text: str, lang_code: str, gender: str = "female") -> bytes | None:
+    try:
+        import edge_tts
+    except ImportError:
+        return None
+
+    voice_map = VOICE_MAP_MALE if gender == "male" else VOICE_MAP_FEMALE
+    voice = voice_map.get(lang_code, "hi-IN-SwaraNeural")
+    buf = io.BytesIO()
+    try:
+        communicate = edge_tts.Communicate(text[:600], voice=voice)
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                buf.write(chunk["data"])
+        data = buf.getvalue()
+        return data if data else None
+    except Exception as exc:
+        logger.warning("TTS failed (%s): %s", voice, exc)
+        return None
 
 
 def sanitize_brand_text(text: str) -> str:
@@ -706,7 +750,15 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ROLEPLAY_HIST[uid] = hist[-6:]
 
         await log_activity(context, update, "VOICE_ROLEPLAY", reply)
-        await update.message.reply_text(reply[:4000])
+
+        voice_gender = os.getenv("ROLEPLAY_VOICE_GENDER", "female").strip().lower()
+        audio_out = await _text_to_voice_bytes(reply, lang_code, gender=voice_gender)
+        if audio_out:
+            bio = io.BytesIO(audio_out)
+            bio.name = "reply.mp3"
+            await update.message.reply_voice(voice=bio, caption=reply[:1000])
+        else:
+            await update.message.reply_text(reply[:4000])
 
 
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
