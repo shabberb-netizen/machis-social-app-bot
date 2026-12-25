@@ -30,9 +30,12 @@ from roleplay import (
 )
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR)))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
 MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
-LANG_STATE_FILE = BASE_DIR / "user_languages.json"
-USERS_FILE = BASE_DIR / "known_users.json"
+LANG_STATE_FILE = DATA_DIR / "user_languages.json"
+USERS_FILE = DATA_DIR / "known_users.json"
 CODES_FILE = BASE_DIR / "prompt_codes.json"
 FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
@@ -416,7 +419,7 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"{BRAND_NAME} ready hai. Mode aur Indian language chunein:\n"
         "/options - Mode & Language buttons\n"
         "/chat <msg> - Normal chat\n"
-        "/roleplay <msg> - Roleplay\n"
+        "/roleplay <msg> - Roleplay (voice notes supported)\n"
         "/prompt <text> - Text prompt expansion\n"
         "/lang - Language menu\n"
         "/vibe <deep|romantic|care|flirty|bold>\n"
@@ -625,6 +628,87 @@ async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
 
 
+async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+
+    uid = update.effective_user.id
+    track_user(uid)
+
+    if USER_MODE.get(uid, "chat") != "roleplay":
+        await update.message.reply_text(
+            "Voice sirf roleplay mode mein chalega. Pehle /roleplay ya /options se Roleplay chunein."
+        )
+        return
+
+    if client is None:
+        await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
+        return
+
+    voice = update.message.voice
+    if not voice:
+        return
+
+    async with USER_LOCKS[uid]:
+        tg_file = await voice.get_file()
+        audio_bytes = bytes(await tg_file.download_asbytearray())
+        mime_type = voice.mime_type or "audio/ogg"
+
+        lang_code = get_user_lang(uid)
+        sys_inst = build_gemini_system_instruction("roleplay", lang_code)
+        vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
+        tone = USER_TONE.get(uid, "romantic")
+        hist = ROLEPLAY_HIST.get(uid, [])[-4:]
+
+        _, rp_sys = build_roleplay_prompt(
+            user_text="(voice message)",
+            history=hist,
+            persona_name=BRAND_NAME,
+            vibe=vibe,
+            tone=tone,
+            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
+        )
+        full_sys = f"{sys_inst} {rp_sys}{CLEAN_PLAIN_TEXT_RULE}"
+
+        async def _run_voice():
+            return await asyncio.to_thread(
+                client.models.generate_content,
+                model=TEXT_MODEL,
+                contents=[
+                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                    "User ne voice note bheja hai. Uski baat samajh kar sirf in-character short roleplay reply do.",
+                ],
+                config=types.GenerateContentConfig(
+                    system_instruction=full_sys,
+                    temperature=0.88,
+                ),
+            )
+
+        try:
+            resp = await asyncio.wait_for(
+                _run_with_action(update, ChatAction.RECORD_VOICE, _run_voice()),
+                timeout=GEMINI_TIMEOUT_SEC,
+            )
+            raw = clean_text(resp.text or "")
+            reply = sanitize_brand_text(clean_roleplay_reply(raw, BRAND_NAME))
+            if not reply:
+                reply = f"Main {BRAND_NAME} hoon... awaaz thodi halka aayi, phir se bolo?"
+        except Exception as exc:
+            logger.error("Voice roleplay error: %s", exc)
+            await update.message.reply_text("Voice sunne mein dikkat aayi, ek baar phir bhejo.")
+            return
+
+        hist.append("User: [voice]")
+        hist.append(f"{BRAND_NAME}: {reply}")
+        ROLEPLAY_HIST[uid] = hist[-6:]
+
+        await log_activity(context, update, "VOICE_ROLEPLAY", reply)
+        await update.message.reply_text(reply[:4000])
+
+
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
@@ -684,6 +768,7 @@ def main():
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(CallbackQueryHandler(button_callback))
+    app.add_handler(MessageHandler(filters.VOICE, voice_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
     app.run_polling(drop_pending_updates=True)
