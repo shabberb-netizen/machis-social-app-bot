@@ -535,16 +535,14 @@ final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
 async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
-    if is_bot_updating():
-        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
-        return
     raw_prompt = " ".join(context.args).strip()
     if not raw_prompt:
-        await update.message.reply_text("Example: /img NS5 L2 Z1")
+        await update.message.reply_text("Example: /img net saree golden hour")
         return
-    if client is None:
-        await update.message.reply_text("GEMINI_API_KEY missing hai.")
-        return
+
+    final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
+    # ... aage image generate karne ka code
+
 
     _, _, merged = extract_codes_only(raw_prompt)
     final_prompt = merged or expand_codes(raw_prompt)
