@@ -12,9 +12,6 @@ class PromptEngine:
         self.presets: dict[str, str] = {}
         self.reload()
         
-def reload_codes() -> dict[str, str]:
-    return prompt_engine.reload()
-
     def reload(self) -> dict[str, str]:
         if not self.codes_file.exists():
             self.presets = {}
