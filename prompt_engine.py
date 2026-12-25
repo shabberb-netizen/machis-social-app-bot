@@ -10,50 +10,76 @@ class PromptEngine:
     def __init__(self, codes_file: str | Path | None = None):
         self.codes_file = Path(codes_file) if codes_file else DEFAULT_CODES_FILE
         self.presets: dict[str, str] = {}
+        self.codes: dict[str, str] = self.presets
         self.reload()
-        
+
     def reload(self) -> dict[str, str]:
         if not self.codes_file.exists():
             self.presets = {}
+            self.codes = self.presets
             return self.presets
+
         raw_text = self.codes_file.read_text(encoding="utf-8-sig").strip()
         if not raw_text:
             self.presets = {}
+            self.codes = self.presets
             return self.presets
+
         try:
             data = json.loads(raw_text)
         except json.JSONDecodeError:
             self.presets = {}
+            self.codes = self.presets
             return self.presets
+
         if not isinstance(data, dict):
             self.presets = {}
+            self.codes = self.presets
             return self.presets
+
         self.presets = {
             str(k).strip().lower(): str(v).strip()
             for k, v in data.items()
             if str(k).strip() and str(v).strip()
         }
+        self.codes = self.presets
         return self.presets
 
+    @staticmethod
+    def _contains_phrase(haystack: str, phrase: str) -> bool:
+        escaped = re.escape(phrase.strip())
+        if not escaped:
+            return False
+        pattern = rf"(?<!\w){escaped}(?!\w)"
+        return re.search(pattern, haystack) is not None
+
     def build_text_prompt(self, text: str) -> tuple[str, list[str]]:
-        clean = (text or "").strip().lower()
-        if not clean:
+        raw = " ".join((text or "").strip().split())
+        if not raw:
             return "", []
 
+        clean = raw.lower()
         matched_keys: list[str] = []
         parts: list[str] = []
+        seen_parts: set[str] = set()
 
-        # Pehle exact phrase / keyword match
-        for key, desc in self.presets.items():
-            key_words = key.replace("_", " ")
-            if key in clean or key_words in clean:
+        # Lambe phrases pehle match karein taaki specific presets priority lein
+        ordered_items = sorted(
+            self.presets.items(),
+            key=lambda item: len(item[0].replace("_", " ")),
+            reverse=True,
+        )
+
+        for key, desc in ordered_items:
+            key_words = " ".join(key.replace("_", " ").split())
+            if self._contains_phrase(clean, key) or self._contains_phrase(clean, key_words):
                 matched_keys.append(key)
-                parts.append(desc)
+                if desc not in seen_parts:
+                    seen_parts.add(desc)
+                    parts.append(desc)
 
-        # Agar kuch bhi match nahi hua to user ka raw text hi clean prompt banega
         if not parts:
-            return text.strip(), []
+            return raw, []
 
-        # User ki extra details bhi preserve rakho
-        final_prompt = f"{text.strip()}, " + ", ".join(parts)
+        final_prompt = f"{raw}, " + ", ".join(parts)
         return final_prompt, matched_keys
