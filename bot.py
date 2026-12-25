@@ -23,7 +23,6 @@ from telegram.ext import (
 
 from prompt_engine import PromptEngine
 from roleplay import (
-    DEFAULT_BOT_NAME,
     DEFAULT_VIBE,
     build_roleplay_prompt,
     clean_roleplay_reply,
@@ -33,6 +32,7 @@ from roleplay import (
 BASE_DIR = Path(__file__).resolve().parent
 MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
 LANG_STATE_FILE = BASE_DIR / "user_languages.json"
+USERS_FILE = BASE_DIR / "known_users.json"
 CODES_FILE = BASE_DIR / "prompt_codes.json"
 FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
@@ -110,6 +110,28 @@ def get_user_lang(user_id: int) -> str:
     return lang if lang in SUPPORTED_LANGUAGES else "hi"
 
 
+def _load_known_users() -> set[int]:
+    if not USERS_FILE.exists():
+        return set()
+    try:
+        data = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return {int(x) for x in data}
+    except Exception:
+        pass
+    return set()
+
+
+def track_user(uid: int) -> int:
+    users = _load_known_users()
+    users.add(int(uid))
+    try:
+        USERS_FILE.write_text(json.dumps(sorted(users)), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("Failed to save known users: %s", exc)
+    return len(users)
+
+
 def sanitize_brand_text(text: str) -> str:
     replacements = [
         ("as an AI", f"as {BRAND_NAME}"),
@@ -135,39 +157,8 @@ def build_gemini_system_instruction(mode: str, lang_code: str) -> str:
     return f"{base} Be helpful, clear, and concise for chat and prompt guidance."
 
 
-def get_all_codes() -> dict[str, str]:
-    merged = dict(FALLBACK_CODES)
-    merged.update(getattr(prompt_engine, "codes", {}))
-    return merged
-
 def reload_codes() -> dict[str, str]:
     return prompt_engine.reload()
-
-
-def extract_codes_only(raw_text: str) -> tuple[list[tuple[str, str]], list[str], str]:
-    codes_map = get_all_codes()
-    if not raw_text:
-        return [], [], ""
-    seen: set[str] = set()
-    matched: list[tuple[str, str]] = []
-    unknown: list[str] = []
-    for m in _CODE_RE.finditer(raw_text):
-        code = m.group(1).upper()
-        if code in codes_map:
-            if code not in seen:
-                seen.add(code)
-                matched.append((code, codes_map[code]))
-        elif code not in unknown:
-            unknown.append(code)
-    merged_prompt = ", ".join(desc for _, desc in matched).strip()
-    return matched, unknown, merged_prompt
-
-
-def expand_codes(text: str) -> str:
-    if not text:
-        return ""
-    codes_map = get_all_codes()
-    return _CODE_RE.sub(lambda m: codes_map.get(m.group(0).upper(), m.group(0)), text)
 
 
 def format_text_prompt_output(raw_text: str) -> str:
@@ -362,21 +353,30 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
     uid = update.effective_user.id
+    track_user(uid)
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
         f"{BRAND_NAME} ready hai. Mode aur Indian language chunein:\n"
         "/options - Mode & Language buttons\n"
         "/chat <msg> - Normal chat\n"
         "/roleplay <msg> - Roleplay\n"
-        "/prompt <codes> - JSON codes prompt\n"
+        "/prompt <text> - Text prompt expansion\n"
         "/lang - Language menu\n"
         "/vibe <deep|romantic|care|flirty|bold>\n"
-        "/reloadcodes - Reload codes\n"
-        "/img <codes/prompt> - Image\n"
+        "/reloadcodes - Reload presets\n"
+        "/img <prompt> - Image\n"
+        "/stats - Known users count\n"
         "/repair on|off - Maintenance mode\n"
         "/reset - Reset memory",
         reply_markup=build_options_keyboard(uid),
     )
+
+
+async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    total = len(_load_known_users())
+    await update.message.reply_text(f"{BRAND_NAME} tracked users: {total}")
 
 
 async def options_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -412,6 +412,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await query.answer()
     uid = query.from_user.id
+    track_user(uid)
     data = query.data
 
     if data.startswith("mode:"):
@@ -441,12 +442,14 @@ async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
     uid = update.effective_user.id
+    track_user(uid)
     USER_MODE[uid] = "chat"
     text = " ".join(context.args).strip()
     if not text:
         await update.message.reply_text(f"{BRAND_NAME} chat mode ON.")
         return
     await _send_chat_reply(update, uid, text)
+
 
 async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
@@ -456,18 +459,15 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     uid = update.effective_user.id
+    track_user(uid)
     USER_MODE[uid] = "prompt"
     raw = " ".join(context.args).strip()
     if not raw:
         await update.message.reply_text("Prompt mode ON. Example: /prompt net saree golden hour")
         return
 
-    final_prompt, matched_keys = prompt_engine.build_text_prompt(raw)
-    if matched_keys:
-        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
-    else:
-        reply = f"Prompt: {final_prompt}"
-    await update.message.reply_text(reply[:4000])
+    await update.message.reply_text(format_text_prompt_output(raw)[:4000])
+
 
 async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
@@ -476,6 +476,7 @@ async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
     uid = update.effective_user.id
+    track_user(uid)
     USER_MODE[uid] = "roleplay"
     text = " ".join(context.args).strip()
     if not text:
@@ -488,6 +489,7 @@ async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     uid = update.effective_user.id
+    track_user(uid)
     raw = " ".join(context.args).strip()
     if not raw:
         await update.message.reply_text("Use: /vibe deep | romantic | care | flirty | bold")
@@ -503,41 +505,11 @@ async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"{BRAND_NAME} mood set: {raw}")
 
 
-async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.effective_user:
-        return
-    if is_bot_updating():
-        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
-        return
-    uid = update.effective_user.id
-    USER_MODE[uid] = "prompt"
-    raw = " ".join(context.args).strip()
-    if not raw:
-        await update.message.reply_text("Example: /image prompt")
-        return
-    await update.message.reply_text(format_code_prompt_output(raw)[:4000])
-
-
 async def reloadcodes_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
     codes = reload_codes()
-    await update.message.reply_text(f"{BRAND_NAME}: {len(codes)} prompt codes reloaded.")
-
-    
-    mode = USER_MODE.get(uid, "chat")
-    logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
-    if mode == "prompt":
-
-
-async def code_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    text = " ".join(context.args).strip()
-    if not text:
-        await update.message.reply_text("Example: /code NS5 L1 Z1")
-        return
-    await update.message.reply_text(expand_codes(text)[:4000])
+    await update.message.reply_text(f"{BRAND_NAME}: {len(codes)} prompt presets reloaded.")
 
 
 async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -554,52 +526,20 @@ async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         status = "ON (repair/updating)" if is_bot_updating() else "OFF (live)"
         await update.message.reply_text(f"Status: {status}. Use /repair on or /repair off")
-    final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
 
 
 async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
+    if update.effective_user:
+        track_user(update.effective_user.id)
     raw_prompt = " ".join(context.args).strip()
     if not raw_prompt:
         await update.message.reply_text("Example: /img net saree golden hour")
         return
-async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.effective_user:
-        return
-    if is_bot_updating():
-        await update.message.reply_text(
-            f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
-        )
-        return
-
-    uid = update.effective_user.id
-    text = (update.message.text or "").strip()
-    if not text:
-        return
-
-    mode = USER_MODE.get(uid, "chat")
-    if mode == "prompt":
-        final_prompt, matched_keys = prompt_engine.build_text_prompt(text)
-        if matched_keys:
-            reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
-        else:
-            reply = f"Prompt: {final_prompt}"
-        await update.message.reply_text(reply[:4000])
-        return
-
-    if mode == "roleplay":
-        await _send_roleplay_reply(update, uid, text)
-        return
-
-    await _send_chat_reply(update, uid, text)
 
     final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
-    # ... aage image generate karne ka code
-
-
-    _, _, merged = extract_codes_only(raw_prompt)
-    final_prompt = merged or expand_codes(raw_prompt)
+    final_prompt = final_prompt or raw_prompt
     try:
         img_bytes = await _run_with_action(
             update,
@@ -636,13 +576,16 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     uid = update.effective_user.id
+    track_user(uid)
     text = (update.message.text or "").strip()
     if not text:
         return
 
     mode = USER_MODE.get(uid, "chat")
+    logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
+
     if mode == "prompt":
-        await update.message.reply_text(format_code_prompt_output(text)[:4000])
+        await update.message.reply_text(format_text_prompt_output(text)[:4000])
         return
     if mode == "roleplay":
         await _send_roleplay_reply(update, uid, text)
@@ -669,6 +612,7 @@ def main():
     app.add_error_handler(error_handler)
 
     app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("options", options_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
@@ -676,7 +620,6 @@ def main():
     app.add_handler(CommandHandler("lang", lang_cmd))
     app.add_handler(CommandHandler("vibe", vibe_cmd))
     app.add_handler(CommandHandler("reloadcodes", reloadcodes_cmd))
-    app.add_handler(CommandHandler("code", code_cmd))
     app.add_handler(CommandHandler("repair", maintenance_cmd))
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
