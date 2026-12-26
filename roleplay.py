@@ -106,7 +106,7 @@ CHARACTER_ALIASES = {
 
 TONE_GUIDES = {
     "deep": "Speak thoughtfully with emotional depth and calm sincerity.",
-    "romantic": "Keep the tone tender, affectionate, and PG/PG-13.",
+    "romantic": "Keep the tone tender,sexy words,open-mind, body parts names share direct, affectionate, and PG/PG-13.",
     "care": "Focus on checking in, comforting, and being supportive.",
     "flirty": "Use light, playful teasing while staying respectful and non-explicit.",
     "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
@@ -123,6 +123,12 @@ ROBOTIC_PATTERNS = (
     r"\bopenai\b",
     r"\bgemini\b",
 )
+
+
+def sanitize_custom_name(raw_name: str | None) -> str:
+    cleaned = re.sub(r"\s+", " ", (raw_name or "")).strip()
+    cleaned = re.sub(r"[^\w\s.'-]", "", cleaned, flags=re.UNICODE).strip()
+    return cleaned[:32]
 
 
 def resolve_character_key(raw_key: str | None) -> str:
@@ -155,14 +161,17 @@ def build_roleplay_prompt(
     tone: str = "romantic",
     preferred_lang: str = "Hindi",
     character_key: str = DEFAULT_CHARACTER,
+    custom_name: str | None = None,
 ) -> tuple[str, str]:
     char_key = resolve_character_key(character_key)
     char_cfg = ROLEPLAY_CHARACTERS[char_key]
     tone_note = TONE_GUIDES.get((tone or "").strip().lower(), TONE_GUIDES["romantic"])
+    chosen_name = sanitize_custom_name(custom_name) or char_cfg["label"]
 
     system_inst = (
-        f"You are {persona_name}, playing the role of '{char_cfg['label']}'. "
-        f"{char_cfg['persona']} "
+        f"You are {chosen_name} (powered by {persona_name}), playing the role of "
+        f"'{char_cfg['label']}'. {char_cfg['persona']} "
+        f"If asked your name, answer '{chosen_name}'. "
         f"Vibe: {vibe or DEFAULT_VIBE}. "
         f"Tone: {tone_note} "
         f"Always reply in {preferred_lang} in natural, human-like spoken style. "
@@ -179,14 +188,33 @@ def build_roleplay_prompt(
     prompt = (
         f"{hist_block}"
         f"User: {(user_text or '').strip()}\n"
-        f"{persona_name} ({char_cfg['label']}):"
+        f"{chosen_name}:"
     )
     return prompt, system_inst
 
 
-def clean_roleplay_reply(text: str, persona_name: str = "Machis") -> str:
+def clean_roleplay_reply(
+    text: str,
+    persona_name: str = "Machis",
+    custom_name: str | None = None,
+) -> str:
     out = (text or "").strip()
-    out = re.sub(rf"^\s*{re.escape(persona_name)}\s*(\([^)]*\))?\s*:\s*", "", out, flags=re.IGNORECASE)
+    names = [persona_name]
+    cleaned_custom = sanitize_custom_name(custom_name)
+    if cleaned_custom:
+        names.append(cleaned_custom)
+    for cfg in ROLEPLAY_CHARACTERS.values():
+        names.append(cfg["label"])
+
+    for label in set(names):
+        if not label:
+            continue
+        out = re.sub(
+            rf"^\s*{re.escape(label)}\s*(\([^)]*\))?\s*:\s*",
+            "",
+            out,
+            flags=re.IGNORECASE,
+        )
     out = re.sub(r"^\s*\[[^\]]+\]\s*", "", out)
     out = out.replace("**", "").replace("__", "").strip()
     out = re.sub(r"\n{3,}", "\n\n", out)
