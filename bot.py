@@ -79,7 +79,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
     level=logging.INFO,
 )
-logger = logging.getLogger("machis_bot")
+logger = logging.getLogger("machis_app_bot")
 
 BOT_TOKEN = (
     os.getenv("TELEGRAM_BOT_TOKEN")
@@ -223,7 +223,7 @@ def sanitize_brand_text(text: str) -> str:
         ("AI assistant", f"{BRAND_NAME} assistant"),
         ("Google AI", BRAND_NAME),
         ("Gemini AI", BRAND_NAME),
-        ("Ruby", BRAND_NAME),
+        ("Roleplay", Ruby),
     ]
     out = text or ""
     for old, new in replacements:
