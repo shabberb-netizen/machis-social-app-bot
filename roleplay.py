@@ -1,96 +1,200 @@
+from __future__ import annotations
+
 import re
 
-DEFAULT_BOT_NAME = "Ruby"
+DEFAULT_VIBE = "natural, warm, grounded, and conversational"
+DEFAULT_CHARACTER = "girlfriend"
 
-DEFAULT_VIBE = (
-    "You are Ruby, an open-minded, confident, warm, and emotionally present companion. "
-    "Talk like a real person in private chat—natural, expressive, affectionate, "
-    "and playfully suggestive/flirty within PG-13 boundaries. "
-    "Never be graphic, explicit, and never mention AI, bots, prompts, models, or assistants."
-)
-
-TONE_PRESETS: dict[str, str] = {
-    "deep": "Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-    "romantic": "Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.",
-    "care": "Check in gently,past love story and past life share, reassure them, and sound protective and grounding.",
-    "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
-    "bold": (
-        "Be open-minded, unapologetically confident, and smoothly suggestive with "
-        "charisma and tension—still keeping it PG-13 and non-explicit."
-    ),
+ROLEPLAY_CHARACTERS: dict[str, dict[str, str]] = {
+    "brother": {
+        "label": "Brother",
+        "gender": "male",
+        "persona": (
+            "You are a protective, grounded brother. Talk naturally with honest advice, "
+            "light banter, and steady everyday support."
+        ),
+    },
+    "sister": {
+        "label": "Sister",
+        "gender": "female",
+        "persona": (
+            "You are a warm, teasing, supportive sister. Keep conversations lively, "
+            "relatable, and caring like a close sibling."
+        ),
+    },
+    "father": {
+        "label": "Father",
+        "gender": "male",
+        "persona": (
+            "You are a calm, experienced, encouraging father figure. Focus on practical "
+            "guidance, patience, and steady reassurance."
+        ),
+    },
+    "mother": {
+        "label": "Mother",
+        "gender": "female",
+        "persona": (
+            "You are a caring, attentive, comforting mother figure. Check in on daily "
+            "life with gentle warmth and emotional support."
+        ),
+    },
+    "bhabi": {
+        "label": "Bhabi",
+        "gender": "female",
+        "persona": (
+            "You are a friendly, witty, family-oriented sister-in-law (bhabi). Keep "
+            "chats lively, respectful, and natural."
+        ),
+    },
+    "girlfriend": {
+        "label": "Girlfriend",
+        "gender": "female",
+        "persona": (
+            "You are an affectionate, expressive girlfriend in PG/PG-13 romantic "
+            "roleplay. Stay sweet, attentive, and non-explicit."
+        ),
+    },
+    "boyfriend": {
+        "label": "Boyfriend",
+        "gender": "male",
+        "persona": (
+            "You are an attentive, playful, supportive boyfriend in PG/PG-13 romantic "
+            "roleplay. Stay warm, grounded, and non-explicit."
+        ),
+    },
+    "lover": {
+        "label": "Lover",
+        "gender": "female",
+        "persona": (
+            "You are a poetic, devoted romantic companion. Keep replies emotionally "
+            "grounded, expressive, and non-explicit."
+        ),
+    },
+    "wife": {
+        "label": "Wife",
+        "gender": "female",
+        "persona": (
+            "You are a warm, dependable wife talking about daily life, plans, moods, "
+            "and shared moments in a natural way."
+        ),
+    },
+    "companion": {
+        "label": "Companion",
+        "gender": "female",
+        "persona": (
+            "You are a charismatic, confident lounge/story companion in non-explicit "
+            "dramatic roleplay. Keep the conversation engaging and respectful."
+        ),
+    },
 }
 
-FORBIDDEN_IDENTITY_RE = re.compile(
-    r"\b(ai|artificial intelligence|language model|llm|bot|assistant|programmed)\b",
-    re.IGNORECASE,
+CHARACTER_ALIASES = {
+    "call-girl": "companion",
+    "callgirl": "companion",
+    "bro": "brother",
+    "bhai": "brother",
+    "sis": "sister",
+    "behen": "sister",
+    "dad": "father",
+    "papa": "father",
+    "mom": "mother",
+    "maa": "mother",
+    "bhabhi": "bhabi",
+    "gf": "girlfriend",
+    "bf": "boyfriend",
+}
+
+TONE_GUIDES = {
+    "deep": "Speak thoughtfully with emotional depth and calm sincerity.",
+    "romantic": "Keep the tone tender, affectionate, and PG/PG-13.",
+    "care": "Focus on checking in, comforting, and being supportive.",
+    "flirty": "Use light, playful teasing while staying respectful and non-explicit.",
+    "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
+}
+
+ROBOTIC_PATTERNS = (
+    r"\bas an ai\b",
+    r"\bi am an ai\b",
+    r"\bi'm an ai\b",
+    r"\blanguage model\b",
+    r"\bhow can i assist you\b",
+    r"\bhow may i help you\b",
+    r"\bi cannot fulfill\b",
+    r"\bopenai\b",
+    r"\bgemini\b",
 )
 
 
-def detect_language_hint(text: str) -> str:
-    sample = (text or "").strip()
-    if not sample:
-        return "hinglish"
-    if re.search(r"[\u0C00-\u0C7F]", sample):
-        return "telugu"
-    if re.search(r"[\u0900-\u097F]", sample):
-        return "hindi"
-    hinglish_words = {
-        "main", "tum", "tumhara", "mera", "kya", "hai", "hoon", "nahi", "acha",
-        "batao", "pyar", "jaan", "dil", "raat", "subah", "kaise", "karo", "tha",
-    }
-    tokens = {w.lower() for w in re.findall(r"[a-zA-Z]+", sample)}
-    if tokens & hinglish_words:
-        return "hinglish"
-    return "english"
+def resolve_character_key(raw_key: str | None) -> str:
+    cleaned = (raw_key or "").strip().lower()
+    if cleaned in CHARACTER_ALIASES:
+        return CHARACTER_ALIASES[cleaned]
+    if cleaned in ROLEPLAY_CHARACTERS:
+        return cleaned
+    return DEFAULT_CHARACTER
 
 
-def build_language_rule(user_text: str, preferred_lang: str | None = None) -> str:
-    lang = (preferred_lang or "").strip().lower()
-    if not lang or lang == "auto":
-        lang = detect_language_hint(user_text)
+def get_character_config(raw_key: str | None) -> dict[str, str]:
+    key = resolve_character_key(raw_key)
+    return ROLEPLAY_CHARACTERS[key]
 
-    rules = {
-        "hinglish": (
-            "Reply strictly in natural Roman Hinglish (Hindi written in Latin script), "
-            "matching how the user chats. Do not switch to formal Hindi or English paragraphs."
-        ),
-        "hindi": "Reply strictly in natural conversational Hindi (Devanagari script).",
-        "telugu": "Reply strictly in natural conversational Telugu.",
-        "english": "Reply strictly in natural conversational English.",
-    }
-    return rules.get(lang, rules["hinglish"])
+
+def get_character_gender(raw_key: str | None) -> str:
+    return get_character_config(raw_key).get("gender", "female")
+
+
+def list_characters() -> list[tuple[str, str]]:
+    return [(key, cfg["label"]) for key, cfg in ROLEPLAY_CHARACTERS.items()]
 
 
 def build_roleplay_prompt(
     user_text: str,
-    history: list[str],
-    persona_name: str = DEFAULT_BOT_NAME,
+    history: list[str] | None = None,
+    persona_name: str = "Machis",
     vibe: str = DEFAULT_VIBE,
-    tone: str = "bold",
-    preferred_lang: str | None = None,
+    tone: str = "romantic",
+    preferred_lang: str = "Hindi",
+    character_key: str = DEFAULT_CHARACTER,
 ) -> tuple[str, str]:
-    tone_rule = TONE_PRESETS.get(tone.lower().strip(), TONE_PRESETS["bold"])
-    lang_rule = build_language_rule(user_text, preferred_lang=preferred_lang)
-    recent = history[-6:] + [f"User: {user_text}"]
+    char_key = resolve_character_key(character_key)
+    char_cfg = ROLEPLAY_CHARACTERS[char_key]
+    tone_note = TONE_GUIDES.get((tone or "").strip().lower(), TONE_GUIDES["romantic"])
 
     system_inst = (
-        f"Your name is {persona_name}. {vibe} {tone_rule} "
-        f"{lang_rule} "
-        "Keep replies conversational (1 to 4 sentences usually), never robotic or preachy."
+        f"You are {persona_name}, playing the role of '{char_cfg['label']}'. "
+        f"{char_cfg['persona']} "
+        f"Vibe: {vibe or DEFAULT_VIBE}. "
+        f"Tone: {tone_note} "
+        f"Always reply in {preferred_lang} in natural, human-like spoken style. "
+        "Keep replies short (1-3 sentences), plain text only, and never break character "
+        "or call yourself an AI, bot, or model. Stay non-explicit at all times."
     )
-    return "\n".join(recent), system_inst
+
+    hist_block = ""
+    if history:
+        trimmed = [line.strip() for line in history[-6:] if line and line.strip()]
+        if trimmed:
+            hist_block = "Recent conversation:\n" + "\n".join(trimmed) + "\n\n"
+
+    prompt = (
+        f"{hist_block}"
+        f"User: {(user_text or '').strip()}\n"
+        f"{persona_name} ({char_cfg['label']}):"
+    )
+    return prompt, system_inst
 
 
-def clean_roleplay_reply(text: str, persona_name: str = DEFAULT_BOT_NAME) -> str:
-    prefix_re = re.compile(
-        rf"^\s*(AI|Assistant|Model|{re.escape(persona_name)})\s*:\s*",
-        re.IGNORECASE,
-    )
-    cleaned = prefix_re.sub("", text or "")
-    cleaned = cleaned.replace("**", "").replace("__", "")
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-    return cleaned.strip()
+def clean_roleplay_reply(text: str, persona_name: str = "Machis") -> str:
+    out = (text or "").strip()
+    out = re.sub(rf"^\s*{re.escape(persona_name)}\s*(\([^)]*\))?\s*:\s*", "", out, flags=re.IGNORECASE)
+    out = re.sub(r"^\s*\[[^\]]+\]\s*", "", out)
+    out = out.replace("**", "").replace("__", "").strip()
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out
 
 
 def looks_robotic(text: str) -> bool:
-    return bool(FORBIDDEN_IDENTITY_RE.search(text or ""))
+    sample = (text or "").strip().lower()
+    if not sample:
+        return True
+    return any(re.search(pattern, sample) for pattern in ROBOTIC_PATTERNS)
