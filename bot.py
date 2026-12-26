@@ -223,7 +223,7 @@ def sanitize_brand_text(text: str) -> str:
         ("AI assistant", f"{BRAND_NAME} assistant"),
         ("Google AI", BRAND_NAME),
         ("Gemini AI", BRAND_NAME),
-        ("Roleplay", Ruby),
+        ("Roleplay", BRAND_NAME),
     ]
     out = text or ""
     for old, new in replacements:
@@ -412,7 +412,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         return
 
     async with USER_LOCKS[uid]:
-        name = BRAND_NAME
+        name = Ruby
         vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
         tone = USER_TONE.get(uid, "romantic")
         lang_code = get_user_lang(uid)
