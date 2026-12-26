@@ -578,14 +578,14 @@ async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     if is_bot_updating():
-        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        await update.message.reply_text(f"{Ruby} is currently under repair or updating.")
         return
     uid = update.effective_user.id
     track_user(uid)
     USER_MODE[uid] = "roleplay"
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text(f"{BRAND_NAME} roleplay mode ON.")
+        await update.message.reply_text(f"{Ruby} roleplay mode ON.")
         return
     await _send_roleplay_reply(update, uid, text)
 
