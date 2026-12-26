@@ -23,10 +23,16 @@ from telegram.ext import (
 
 from prompt_engine import PromptEngine
 from roleplay import (
+    DEFAULT_CHARACTER,
     DEFAULT_VIBE,
     build_roleplay_prompt,
     clean_roleplay_reply,
+    get_character_config,
+    get_character_gender,
+    list_characters,
     looks_robotic,
+    resolve_character_key,
+    sanitize_custom_name,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -36,6 +42,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
 LANG_STATE_FILE = DATA_DIR / "user_languages.json"
 USERS_FILE = DATA_DIR / "known_users.json"
+ROLEPLAY_STATE_FILE = DATA_DIR / "roleplay_profiles.json"
 CODES_FILE = BASE_DIR / "prompt_codes.json"
 FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
@@ -159,9 +166,49 @@ def track_user(uid: int) -> int:
     return len(users)
 
 
+def _load_roleplay_profiles() -> dict[str, dict[str, str]]:
+    if not ROLEPLAY_STATE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(ROLEPLAY_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def get_roleplay_profile(uid: int) -> dict[str, str]:
+    prof = _load_roleplay_profiles().get(str(uid), {})
+    if not isinstance(prof, dict):
+        prof = {}
+    char_key = resolve_character_key(prof.get("character") or DEFAULT_CHARACTER)
+    custom_name = sanitize_custom_name(prof.get("name"))
+    return {"character": char_key, "name": custom_name}
+
+
+def save_roleplay_profile(
+    uid: int,
+    character: str | None = None,
+    name: str | None = None,
+) -> dict[str, str]:
+    all_profiles = _load_roleplay_profiles()
+    current = get_roleplay_profile(uid)
+    if character is not None:
+        current["character"] = resolve_character_key(character)
+    if name is not None:
+        current["name"] = sanitize_custom_name(name)
+    all_profiles[str(uid)] = current
+    try:
+        ROLEPLAY_STATE_FILE.write_text(
+            json.dumps(all_profiles, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        logger.warning("Failed to save roleplay profile: %s", exc)
+    return current
+
+
 # --- User State ---
 USER_MODE: dict[int, str] = {}       # chat | roleplay | prompt
-USER_NAME: dict[int, str] = {}
 USER_VIBE: dict[int, str] = {}
 USER_TONE: dict[int, str] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
@@ -258,6 +305,8 @@ def clean_text(text: str) -> str:
 def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    active_char = profile["character"]
 
     def m_label(key: str, text: str) -> str:
         return f"[✓] {text}" if mode == key else text
@@ -265,12 +314,33 @@ def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
     def l_label(key: str, text: str) -> str:
         return f"[✓] {text}" if lang == key else text
 
+    def c_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if active_char == key else text
+
     return InlineKeyboardMarkup(
         [
             [
                 InlineKeyboardButton(m_label("chat", "Chat"), callback_data="mode:chat"),
                 InlineKeyboardButton(m_label("roleplay", "Roleplay"), callback_data="mode:roleplay"),
                 InlineKeyboardButton(m_label("prompt", "Prompt"), callback_data="mode:prompt"),
+            ],
+            [
+                InlineKeyboardButton(c_label("brother", "Brother"), callback_data="char:brother"),
+                InlineKeyboardButton(c_label("sister", "Sister"), callback_data="char:sister"),
+                InlineKeyboardButton(c_label("father", "Father"), callback_data="char:father"),
+            ],
+            [
+                InlineKeyboardButton(c_label("mother", "Mother"), callback_data="char:mother"),
+                InlineKeyboardButton(c_label("bhabi", "Bhabi"), callback_data="char:bhabi"),
+                InlineKeyboardButton(c_label("wife", "Wife"), callback_data="char:wife"),
+            ],
+            [
+                InlineKeyboardButton(c_label("girlfriend", "Girlfriend"), callback_data="char:girlfriend"),
+                InlineKeyboardButton(c_label("boyfriend", "Boyfriend"), callback_data="char:boyfriend"),
+                InlineKeyboardButton(c_label("lover", "Lover"), callback_data="char:lover"),
+            ],
+            [
+                InlineKeyboardButton(c_label("companion", "Companion"), callback_data="char:companion"),
             ],
             [
                 InlineKeyboardButton(l_label("hi", "हिंदी"), callback_data="lang:hi"),
@@ -412,7 +482,12 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         return
 
     async with USER_LOCKS[uid]:
-        name = BRAND_NAME
+        profile = get_roleplay_profile(uid)
+        char_key = profile["character"]
+        custom_name = profile["name"]
+        char_label = get_character_config(char_key)["label"]
+        display_name = custom_name or char_label
+
         vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
         tone = USER_TONE.get(uid, "romantic")
         lang_code = get_user_lang(uid)
@@ -421,28 +496,34 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         prompt, system_inst = build_roleplay_prompt(
             user_text=text,
             history=hist,
-            persona_name=name,
+            persona_name=BRAND_NAME,
             vibe=vibe,
             tone=tone,
             preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
+            character_key=char_key,
+            custom_name=custom_name,
         )
         system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
 
         raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
-        reply = sanitize_brand_text(clean_roleplay_reply(raw, name))
+        reply = sanitize_brand_text(
+            clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+        )
 
         if looks_robotic(reply) and "network slow" not in reply.lower():
-            retry_prompt = f"Reply as {name} in 1-2 short lines. User: {text}"
+            retry_prompt = f"Reply as {display_name} ({char_label}) in 1-2 short lines. User: {text}"
             retry_raw = await generate_gemini_reply(system_inst, retry_prompt, update=update, temperature=0.9)
-            cleaned_retry = sanitize_brand_text(clean_roleplay_reply(retry_raw, name))
+            cleaned_retry = sanitize_brand_text(
+                clean_roleplay_reply(retry_raw, BRAND_NAME, custom_name=custom_name)
+            )
             reply = (
-                f"Main {name} hoon... yahin hoon. Batao kya chal raha hai?"
+                f"Main {display_name} hoon... yahin hoon. Batao kya chal raha hai?"
                 if looks_robotic(cleaned_retry)
                 else cleaned_retry
             )
 
         hist.append(f"User: {text}")
-        hist.append(f"{name}: {reply}")
+        hist.append(f"{display_name}: {reply}")
         ROLEPLAY_HIST[uid] = hist[-6:]
 
         await update.message.reply_text(reply[:4000])
@@ -460,8 +541,10 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Mode aur Indian language chunein:\n"
-        "/options - Mode & Language buttons\n"
+        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
+        "/options - Mode, Character & Language buttons\n"
+        "/character <role> [name] - Select roleplay character\n"
+        "/name <custom_name> - Set custom character name\n"
         "/chat <msg> - Normal chat\n"
         "/roleplay <msg> - Roleplay (voice notes supported)\n"
         "/prompt <text> - Text prompt expansion\n"
@@ -473,6 +556,68 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/repair on|off - Maintenance mode\n"
         "/reset - Reset memory",
         reply_markup=build_options_keyboard(uid),
+    )
+
+
+async def character_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    args = context.args or []
+    if not args:
+        names = ", ".join(key for key, _ in list_characters())
+        profile = get_roleplay_profile(uid)
+        cur_name = profile["name"] or "(default)"
+        await update.message.reply_text(
+            f"Current: {profile['character']} | Name: {cur_name}\n"
+            f"Use: /character <role> [custom_name]\n"
+            f"Roles: {names}"
+        )
+        return
+
+    raw_role = args[0].lower()
+    resolved = resolve_character_key(raw_role)
+    custom_name = sanitize_custom_name(" ".join(args[1:])) if len(args) > 1 else None
+    profile = save_roleplay_profile(uid, character=resolved, name=custom_name)
+    USER_MODE[uid] = "roleplay"
+    ROLEPLAY_HIST[uid] = []
+
+    label = get_character_config(profile["character"])["label"]
+    display = profile["name"] or label
+    await update.message.reply_text(
+        f"{BRAND_NAME} roleplay set: {label} ({display}). Mode: roleplay ON."
+    )
+
+
+async def name_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    raw = " ".join(context.args or []).strip()
+    if not raw:
+        profile = get_roleplay_profile(uid)
+        await update.message.reply_text(
+            f"Current name: {profile['name'] or '(default)'}\n"
+            "Use: /name Priya  (ya /name reset)"
+        )
+        return
+
+    if raw.lower() in {"reset", "default", "clear"}:
+        profile = save_roleplay_profile(uid, name="")
+        await update.message.reply_text(f"Custom name reset. Role: {profile['character']}")
+        return
+
+    cleaned = sanitize_custom_name(raw)
+    if not cleaned:
+        await update.message.reply_text("Valid naam likhein, jaise: /name Priya")
+        return
+
+    profile = save_roleplay_profile(uid, name=cleaned)
+    USER_MODE[uid] = "roleplay"
+    await update.message.reply_text(
+        f"Name set: {profile['name']} (Role: {profile['character']})"
     )
 
 
@@ -489,8 +634,11 @@ async def options_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    display_name = profile["name"] or get_character_config(profile["character"])["label"]
     await update.message.reply_text(
-        f"{BRAND_NAME} | Mode: {mode} | Language: {SUPPORTED_LANGUAGES[lang]}",
+        f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
+        f"Language: {SUPPORTED_LANGUAGES[lang]}",
         reply_markup=build_options_keyboard(uid),
     )
 
@@ -523,6 +671,11 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         mode = data.split(":", 1)[1]
         if mode in {"chat", "roleplay", "prompt"}:
             USER_MODE[uid] = mode
+    elif data.startswith("char:"):
+        char_key = data.split(":", 1)[1]
+        save_roleplay_profile(uid, character=char_key)
+        USER_MODE[uid] = "roleplay"
+        ROLEPLAY_HIST[uid] = []
     elif data.startswith("lang:"):
         lang = data.split(":", 1)[1]
         if lang in SUPPORTED_LANGUAGES:
@@ -530,9 +683,12 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    display_name = profile["name"] or get_character_config(profile["character"])["label"]
     try:
         await query.edit_message_text(
-            f"{BRAND_NAME} | Mode: {mode} | Language: {SUPPORTED_LANGUAGES[lang]}",
+            f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
+            f"Language: {SUPPORTED_LANGUAGES[lang]}",
             reply_markup=build_options_keyboard(uid),
         )
     except Exception:
@@ -703,6 +859,12 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         audio_bytes = buf.getvalue()
         mime_type = voice.mime_type or "audio/ogg"
 
+        profile = get_roleplay_profile(uid)
+        char_key = profile["character"]
+        custom_name = profile["name"]
+        char_label = get_character_config(char_key)["label"]
+        display_name = custom_name or char_label
+
         lang_code = get_user_lang(uid)
         sys_inst = build_gemini_system_instruction("roleplay", lang_code)
         vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
@@ -716,6 +878,8 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             vibe=vibe,
             tone=tone,
             preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
+            character_key=char_key,
+            custom_name=custom_name,
         )
         full_sys = f"{sys_inst} {rp_sys}{CLEAN_PLAIN_TEXT_RULE}"
 
@@ -739,21 +903,23 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 timeout=GEMINI_TIMEOUT_SEC,
             )
             raw = clean_text(resp.text or "")
-            reply = sanitize_brand_text(clean_roleplay_reply(raw, BRAND_NAME))
+            reply = sanitize_brand_text(
+                clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+            )
             if not reply:
-                reply = f"Main {BRAND_NAME} hoon... awaaz thodi halka aayi, phir se bolo?"
+                reply = f"Main {display_name} hoon... awaaz thodi halka aayi, phir se bolo?"
         except Exception as exc:
             logger.error("Voice roleplay error: %s", exc)
             await update.message.reply_text("Voice sunne mein dikkat aayi, ek baar phir bhejo.")
             return
 
         hist.append("User: [voice]")
-        hist.append(f"{BRAND_NAME}: {reply}")
+        hist.append(f"{display_name}: {reply}")
         ROLEPLAY_HIST[uid] = hist[-6:]
 
         await log_activity(context, update, "VOICE_ROLEPLAY", reply)
 
-        voice_gender = os.getenv("ROLEPLAY_VOICE_GENDER", "female").strip().lower()
+        voice_gender = get_character_gender(char_key)
         audio_out = await _text_to_voice_bytes(reply, lang_code, gender=voice_gender)
         if audio_out:
             bio = io.BytesIO(audio_out)
@@ -812,6 +978,8 @@ def main():
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("options", options_cmd))
+    app.add_handler(CommandHandler("character", character_cmd))
+    app.add_handler(CommandHandler("name", name_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
     app.add_handler(CommandHandler("prompt", prompt_cmd))
