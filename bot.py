@@ -79,7 +79,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
     level=logging.INFO,
 )
-logger = logging.getLogger("machis_app_bot")
+logger = logging.getLogger("machis_bot")
 
 BOT_TOKEN = (
     os.getenv("TELEGRAM_BOT_TOKEN")
@@ -223,7 +223,7 @@ def sanitize_brand_text(text: str) -> str:
         ("AI assistant", f"{BRAND_NAME} assistant"),
         ("Google AI", BRAND_NAME),
         ("Gemini AI", BRAND_NAME),
-        ("Roleplay", BRAND_NAME),
+        ("Ruby", BRAND_NAME),
     ]
     out = text or ""
     for old, new in replacements:
@@ -412,7 +412,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         return
 
     async with USER_LOCKS[uid]:
-        name = Ruby
+        name = BRAND_NAME
         vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
         tone = USER_TONE.get(uid, "romantic")
         lang_code = get_user_lang(uid)
@@ -578,14 +578,14 @@ async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     if is_bot_updating():
-        await update.message.reply_text(f"{Ruby} is currently under repair or updating.")
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
     uid = update.effective_user.id
     track_user(uid)
     USER_MODE[uid] = "roleplay"
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text(f"{Ruby} roleplay mode ON.")
+        await update.message.reply_text(f"{BRAND_NAME} roleplay mode ON.")
         return
     await _send_roleplay_reply(update, uid, text)
 
