@@ -135,11 +135,11 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
     ],
     "bhabi": [
         "{name}: Arre, aaj bade yaad aa gaye! Sab khairiyat hai na?",
-        "{name}: Chalo batao,roleplay active, kya chal raha hai ghar aur kaam mein?",
+        "{name}: Chalo batao,roleplay active,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness kya chal raha hai ghar aur kaam mein?",
     ],
     "girlfriend": [
         "{name}: Main yahin hoon... tumhari baat sunne ke liye. roleplay, Batao na?",
-        "{name}: Aaj ka din kaisa raha? Mujhe bhi thoda share karo.",
+        "{name}: Aaj ka din kaisa raha? Mujhe bhi thoda share karo.Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness?"
     ],
     "boyfriend": [
         "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai?",
@@ -147,14 +147,14 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
     ],
     "lover": [
         "{name}: Lafz kam pad jaate hain,roleplay, par dil yahin hai. Bolo kya kehna hai?",
-        "{name}: Har pal tumhare saath hoon. Batao aaj kya mehsoos kar rahe ho?",
+        "{name}: Har pal tumhare saath hoon.Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness, Batao aaj kya mehsoos kar rahe ho?",
     ],
     "wife": [
         "{name}: Ghar aake aaram karo, main yahin hoon. Batao aaj kya hua?",
-        "{name}: Sab sambhal jayega,roleplay, pehle paani piyo aur baat batao.",
+        "{name}: Sab sambhal jayega,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness, pehle paani piyo aur baat batao.",
     ],
     "companion": [
-        "{name}: Welcome. Aaj kis mood mein ho,roleplay, kya baat karni hai?",
+        "{name}: Welcome. Aaj kis mood mein ho,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness, kya baat karni hai?",
         "{name}: Main yahin hoon — calm aur clear. Bolo kya chal raha hai?",
     ],
 }
