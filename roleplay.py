@@ -309,3 +309,27 @@ def build_offline_roleplay_reply(
         line = f"{line}{suffix}".strip()
 
     return f"{display_name}: {line}" if include_prefix else line
+
+
+def build_roleplay_prompt(
+    user_text: str,
+    history: list[str] | None = None,
+    persona_name: str = "Machis",
+    vibe: str = DEFAULT_VIBE,
+    tone: str = DEFAULT_TONE,
+    preferred_lang: str = "Hindi",
+    character_key: str = DEFAULT_CHARACTER,
+    custom_name: str = "",
+) -> tuple[str, str]:
+    char_key = resolve_character_key(character_key)
+    cfg = get_character_config(char_key)
+    display_name = custom_name or cfg["label"]
+    hist_block = "\n".join((history or [])[-6:]) or "None"
+
+    system_inst = (
+        f"You are {display_name} ({cfg['label']} role) inside {persona_name}. "
+        f"Style: {cfg['style']}. Tone: {tone}. Vibe: {vibe}. "
+        f"Reply naturally in {preferred_lang} in 1-3 short lines without prefixes."
+    )
+    prompt = f"Recent context:\n{hist_block}\n\nUser: {user_text}\nReply:"
+    return prompt, system_inst
