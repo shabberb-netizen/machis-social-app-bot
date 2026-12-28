@@ -167,7 +167,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Raat abhi baaki hai... kis kahani se shuruat karni hai?",
         "{name}: Seedhi nazron se baat karte hain — aaj kya dil mein hai?",
         "{name}: sexy words, open-minded, intimate, boobs size, vagina, speaking natural direct words?".
-    ],
+    ]
 }
 
 ROBOTIC_PATTERNS = (
