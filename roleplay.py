@@ -103,7 +103,7 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Aaj kaafi bold mood mein lag rahe ho, rokna mat.",
             "Paas aao, aaj koi jaldi nahi hai.",
         ],
-        "lov: [
+        "lover": [
             "Har shor ke beech tumhari ek line sab kuch shaant kar deti hai.",
             "Aaj dil mein kya chal raha hai, bina kisi parde ke batao.",
             "Waqt tham jaaye to bas aisi hi baatein chalti rahein.",
