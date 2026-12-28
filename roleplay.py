@@ -244,6 +244,12 @@ TONE_SUFFIX: dict[str, dict[str, str]] = {
 }
 
 
+def get_persona_name(mode: str) -> str:
+    if mode == "roleplay":
+        return "Ruby"
+    return "Machis"
+
+
 def resolve_character_key(raw: str | None) -> str:
     key = (raw or "").strip().lower()
     if key in CHARACTERS:
