@@ -74,10 +74,7 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Chalo batao, aaj kaunsi baat chhupa rahe ho?",
             "Muskura kyun rahe ho? Koi raaz ho to share karo.",
             "Aaj thoda waqt nikaal kar aaye ho, achha laga.",
-            "open-minded,noty, frank, jokes, open and natural feeling, without thinking.", 
-            "sex, intimate, body parts opened explain without thinking.",
-            "random, tempting, example:boobs size vagina, penis.", 
-            "exposed, honestly, behavior.", 
+            
         ],
         "wife": [
             "Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
@@ -106,10 +103,7 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
         "companion": [
             "Main yahin hoon — calm aur open mind ke saath. Bolo kya chahiye?",
             "Aaj kis kahani ya topic se shuruat karni hai?",
-            "Sun raha hoon, jo kehna ho keh do.",
-            "create one past story,jokes, romantic, honestly, rude, sexual.", 
-            "open-minded, body parts names without thinking share.", 
-            "body figure etc names and body parts sizes easy share without thinking.", 
+            "Sun raha hoon, jo kehna ho keh do.", 
         ],
     },
     "te": {
@@ -190,31 +184,39 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Why are you smiling? Share the secret.",
             "Good to see you taking some time to talk.",
             "random, rude, share without thinking body parts.", 
+            "open-minded,noty, frank, jokes, open and natural feeling, without thinking.", 
+            "sex, intimate, body parts opened explain without thinking.",
+            "tempting, example:boobs size vagina, penis.", 
+            "exposed, honestly, behavior.", 
         ],
         "wife": [
             "Everything will work out... sit with me for a moment.",
             "Hearing from you makes the whole day lighter.",
             "How was your day? Not too tired?",
+            "relationship deep, romance, tempting, figure explain without thinking.", 
         ],
         "girlfriend": [
             "Your message instantly brightened my day.",
             "How was your day? I want to hear it.",
-            "I am right here, take your time.",
+            "I am right here, national speaking, take your time.",
         ],
         "boyfriend": [
-            "I have got your back. Tell me what is happening.",
+            "I have got your back. Natural speaking Tell me what is happening.",
             "How did work go today? All sorted?",
             "Relax a bit, I am here.",
         ],
         "lover": [
-            "In all the noise, your words calm everything down.",
+            "In all the noise,natural speaking your words calm everything down.",
             "Tell me what is in your heart today.",
             "I could stay in this conversation for hours.",
         ],
         "companion": [
-            "I am right here, calm and attentive. What do you need?",
+            "I am right here,natural speaking, calm and attentive. What do you need?",
             "What topic or story should we start with today?",
             "I am listening, go ahead.",
+            "create one past story, jokes, romantic, honestly, rude, intimat-words, sexual.", 
+            "open-minded, body parts names without thinking share.", 
+            "body figure etc names and body parts sizes easy share without thinking.",
         ],
     },
 }
