@@ -25,6 +25,7 @@ from prompt_engine import PromptEngine
 from roleplay import (
     DEFAULT_CHARACTER,
     DEFAULT_VIBE,
+    build_offline_roleplay_reply,
     build_roleplay_prompt,
     clean_roleplay_reply,
     get_character_config,
@@ -189,6 +190,7 @@ USER_MODE: dict[int, str] = {}       # chat | roleplay | prompt
 USER_VIBE: dict[int, str] = {}
 USER_TONE: dict[int, str] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
+LAST_IMAGE_PROMPT: dict[int, str] = {}
 USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
@@ -391,6 +393,9 @@ def _generate_image_bytes(final_prompt: str) -> bytes | None:
 async def _send_chat_reply(update: Update, uid: int, text: str):
     if not update.message:
         return
+    if client is None:
+        await update.message.reply_text("Offline mode: GEMINI_API_KEY set nahi hai. Roleplay chal raha hai.")
+        return
     lang_code = get_user_lang(uid)
     sys_inst = build_gemini_system_instruction("chat", lang_code)
     reply = await generate_gemini_reply(sys_inst, text, update=update, temperature=0.65)
@@ -410,20 +415,22 @@ async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
     mixed_input = mixed_base or cleaned
     logger.info("PROMPT_DEBUG uid=%s keys=%s mixed_len=%s", uid, matched_keys, len(mixed_input))
 
-    sys_inst = (
-        "You are an image prompt builder. Combine the user's text and preset hints "
-        "into one rich, clear photography/image generation prompt in plain English. "
-        "Do not add explanations, headings, or markdown."
-    )
-    user_payload = (
-        f"User input: {cleaned}\n"
-        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
-        f"Combined base: {mixed_input}"
-    )
-
-    final_prompt = await generate_gemini_reply(
-        sys_inst, user_payload, update=update, temperature=0.7
-    )
+    if client is None:
+        final_prompt = mixed_input
+    else:
+        sys_inst = (
+            "You are an image prompt builder. Combine the user's text and preset hints "
+            "into one rich, clear photography/image generation prompt in plain English. "
+            "Do not add explanations, headings, or markdown."
+        )
+        user_payload = (
+            f"User input: {cleaned}\n"
+            f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
+            f"Combined base: {mixed_input}"
+        )
+        final_prompt = await generate_gemini_reply(
+            sys_inst, user_payload, update=update, temperature=0.7
+        )
 
     if matched_keys:
         reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
@@ -449,34 +456,57 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         lang_code = get_user_lang(uid)
         hist = ROLEPLAY_HIST.get(uid, [])[-4:]
 
-        prompt, system_inst = build_roleplay_prompt(
-            user_text=text,
-            history=hist,
-            persona_name=BRAND_NAME,
-            vibe=vibe,
-            tone=tone,
-            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
-            character_key=char_key,
-            custom_name=custom_name,
-        )
-        system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
-
-        raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
-        reply = sanitize_brand_text(
-            clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
-        )
-
-        if looks_robotic(reply) and "network slow" not in reply.lower():
-            retry_prompt = f"Reply as {display_name} ({char_label}) in 1-2 short lines. User: {text}"
-            retry_raw = await generate_gemini_reply(system_inst, retry_prompt, update=update, temperature=0.9)
-            cleaned_retry = sanitize_brand_text(
-                clean_roleplay_reply(retry_raw, BRAND_NAME, custom_name=custom_name)
+        if client is None:
+            reply = build_offline_roleplay_reply(
+                user_text=text,
+                character_key=char_key,
+                custom_name=custom_name,
+                tone=tone,
+                history_len=len(hist),
             )
-            reply = (
-                f"Main {display_name} hoon... yahin hoon. Batao kya chal raha hai?"
-                if looks_robotic(cleaned_retry)
-                else cleaned_retry
+        else:
+            prompt, system_inst = build_roleplay_prompt(
+                user_text=text,
+                history=hist,
+                persona_name=BRAND_NAME,
+                vibe=vibe,
+                tone=tone,
+                preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
+                character_key=char_key,
+                custom_name=custom_name,
             )
+            system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
+
+            raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
+            if "GEMINI_API_KEY missing" in raw or "Connection mein thodi dikkat" in raw:
+                reply = build_offline_roleplay_reply(
+                    user_text=text,
+                    character_key=char_key,
+                    custom_name=custom_name,
+                    tone=tone,
+                    history_len=len(hist),
+                )
+            else:
+                reply = sanitize_brand_text(
+                    clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+                )
+                if looks_robotic(reply) and "network slow" not in reply.lower():
+                    retry_prompt = f"Reply as {display_name} ({char_label}) in 1-2 short lines. User: {text}"
+                    retry_raw = await generate_gemini_reply(system_inst, retry_prompt, update=update, temperature=0.9)
+                    cleaned_retry = sanitize_brand_text(
+                        clean_roleplay_reply(retry_raw, BRAND_NAME, custom_name=custom_name)
+                    )
+                    reply = (
+                        build_offline_roleplay_reply(
+                            user_text=text,
+                            character_key=char_key,
+                            custom_name=custom_name,
+                            tone=tone,
+                            history_len=len(hist),
+                        )
+                        if looks_robotic(cleaned_retry)
+                        else cleaned_retry
+                    )
 
         hist.append(f"User: {text}")
         hist.append(f"{display_name}: {reply}")
@@ -502,7 +532,7 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/character <role> [name] - Select roleplay character\n"
         "/name <custom_name> - Set custom character name\n"
         "/chat <msg> - Normal chat\n"
-        "/roleplay <msg> - Text roleplay\n"
+        "/roleplay <msg> - Text roleplay (offline fallback enabled)\n"
         "/prompt <text> - Text prompt expansion (photo upload bhi supported)\n"
         "/lang - Language menu\n"
         "/vibe <deep|romantic|care|flirty|bold>\n"
@@ -622,6 +652,23 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = query.from_user.id
     track_user(uid)
     data = query.data
+
+    if data == "genimg:last":
+        final_prompt = LAST_IMAGE_PROMPT.get(uid, "")
+        if not final_prompt:
+            await query.message.reply_text("Pehle ek photo bhejein taaki prompt ban sake.")
+            return
+        if client is None:
+            await query.message.reply_text("Image generation ke liye GEMINI_API_KEY zaroori hai.")
+            return
+        img_bytes = await asyncio.to_thread(_generate_image_bytes, final_prompt)
+        if img_bytes:
+            bio = io.BytesIO(img_bytes)
+            bio.name = "output.jpg"
+            await query.message.reply_photo(photo=bio, caption=final_prompt[:1000])
+        else:
+            await query.message.reply_text("Image generate nahi ho saki (API/model access check karein).")
+        return
 
     if data.startswith("mode:"):
         mode = data.split(":", 1)[1]
@@ -755,6 +802,9 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not raw_prompt:
         await update.message.reply_text("Example: /img net saree golden hour")
         return
+    if client is None:
+        await update.message.reply_text("Image generation ke liye GEMINI_API_KEY zaroori hai.")
+        return
 
     final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
     final_prompt = final_prompt or raw_prompt
@@ -791,7 +841,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
     if client is None:
-        await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
+        await update.message.reply_text("Photo-to-prompt ke liye GEMINI_API_KEY zaroori hai.")
         return
 
     uid = update.effective_user.id
@@ -845,8 +895,15 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if not prompt_out:
                 await update.message.reply_text("Image se prompt nahi ban paya, phir se try karein.")
                 return
+            LAST_IMAGE_PROMPT[uid] = prompt_out[:1000]
+            kb = InlineKeyboardMarkup(
+                [[InlineKeyboardButton("Generate Image", callback_data="genimg:last")]]
+            )
             prefix = f"Matched: {', '.join(matched_keys)}\n" if matched_keys else ""
-            await update.message.reply_text(f"{prefix}Prompt:\n{prompt_out[:3900]}")
+            await update.message.reply_text(
+                f"{prefix}Prompt:\n{prompt_out[:3900]}",
+                reply_markup=kb,
+            )
         except Exception as exc:
             logger.error("Photo prompt error: %s", exc)
             await update.message.reply_text("Photo read karne mein dikkat aayi, ek baar phir bhejein.")
