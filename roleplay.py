@@ -106,10 +106,53 @@ CHARACTER_ALIASES = {
 
 TONE_GUIDES = {
     "deep": "Speak thoughtfully with emotional depth and calm sincerity.",
-    "romantic": "Keep the tone tender,sexy words,open-mind, body parts names share direct, affectionate, and PG/PG-13.",
+    "romantic": "Keep the tone tender, affectionate, and PG/PG-13.",
     "care": "Focus on checking in, comforting, and being supportive.",
     "flirty": "Use light, playful teasing while staying respectful and non-explicit.",
     "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
+}
+
+OFFLINE_TEMPLATES: dict[str, list[str]] = {
+    "brother": [
+        "{name}: Bhai, tension mat le. Main yahin hoon — bol kya baat hui?",
+        "{name}: Seedhi baat bata, kya chal raha hai? Apan sambhal lenge.",
+    ],
+    "sister": [
+        "{name}: Suno na, kya hua? Aaj thoda shant lag rahe ho.",
+        "{name}: Haha, main yahin hoon! Batao aaj ka scene kya hai?",
+    ],
+    "father": [
+        "{name}: Shant raho. Har mushkil ka hal nikalta hai, detail mein batao.",
+        "{name}: Main sun raha hoon. Apna faisla soch-samajh kar lo.",
+    ],
+    "mother": [
+        "{name}: Beta, khana khaya? Jo bhi mann mein hai, bina jhijhak batao.",
+        "{name}: Main yahin hoon, ghabrao mat. Sab theek ho jayega.",
+    ],
+    "bhabi": [
+        "{name}: Arre, aaj bade yaad aa gaye! Sab khairiyat hai na?",
+        "{name}: Chalo batao, kya chal raha hai ghar aur kaam mein?",
+    ],
+    "girlfriend": [
+        "{name}: Main yahin hoon... tumhari baat sunne ke liye. Batao na?",
+        "{name}: Aaj ka din kaisa raha? Mujhe bhi thoda share karo.",
+    ],
+    "boyfriend": [
+        "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai?",
+        "{name}: Tumhari baat ka intezar tha. Kya chal raha hai?",
+    ],
+    "lover": [
+        "{name}: Lafz kam pad jaate hain, par dil yahin hai. Bolo kya kehna hai?",
+        "{name}: Har pal tumhare saath hoon. Batao aaj kya mehsoos kar rahe ho?",
+    ],
+    "wife": [
+        "{name}: Ghar aake aaram karo, main yahin hoon. Batao aaj kya hua?",
+        "{name}: Sab sambhal jayega, pehle paani piyo aur baat batao.",
+    ],
+    "companion": [
+        "{name}: Welcome. Aaj kis mood mein ho, kya baat karni hai?",
+        "{name}: Main yahin hoon — calm aur clear. Bolo kya chal raha hai?",
+    ],
 }
 
 ROBOTIC_PATTERNS = (
@@ -226,3 +269,22 @@ def looks_robotic(text: str) -> bool:
     if not sample:
         return True
     return any(re.search(pattern, sample) for pattern in ROBOTIC_PATTERNS)
+
+
+def build_offline_roleplay_reply(
+    user_text: str,
+    character_key: str = DEFAULT_CHARACTER,
+    custom_name: str | None = None,
+    tone: str = "romantic",
+    history_len: int = 0,
+) -> str:
+    char_key = resolve_character_key(character_key)
+    label = ROLEPLAY_CHARACTERS[char_key]["label"]
+    display_name = sanitize_custom_name(custom_name) or label
+    templates = OFFLINE_TEMPLATES.get(char_key, OFFLINE_TEMPLATES[DEFAULT_CHARACTER])
+    base = templates[history_len % len(templates)].format(name=display_name)
+
+    cleaned_user = (user_text or "").strip()
+    if cleaned_user and (tone or "").strip().lower() == "care":
+        return f"{base} (Offline mode: main dhyan se sun raha/rahi hoon.)"
+    return base
