@@ -173,6 +173,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Thoda slow lo... pehle apna mood aur vibe batao.",
         "{name}: Raat abhi baaki hai... kis kahani se shuruat karni hai?",
         "{name}: Seedhi nazron se baat karte hain — aaj kya dil mein hai?",
+        "{name}: creat one past life story without thinking share.", 
         "{name}: Speak romantic, sexy words, direct, busty size, vagina,, peins, body parts open speak without thinking?", 
         "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
         "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
