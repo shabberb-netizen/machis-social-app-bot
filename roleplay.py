@@ -74,6 +74,11 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Chalo batao, aaj kaunsi baat chhupa rahe ho?",
             "Muskura kyun rahe ho? Koi raaz ho to share karo.",
             "Aaj thoda waqt nikaal kar aaye ho, achha laga.",
+            "open-minded, open and natural feeling, without thinking.", 
+            "sex, intimate, body parts opened explain without thinking.",
+            "random, tempting, example:boobs size vagina, penis.", 
+            
+            
         ],
         "wife": [
             "Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
@@ -84,21 +89,26 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Tumhara message aate hi mood ekdum fresh ho gaya.",
             "Aaj ka din kaisa raha? Mujhe sunna hai.",
             "Main yahin hoon, aaram se baat karo.",
+            "relationship, sexy, care, honest.", 
         ],
         "boyfriend": [
             "Main hoon na, akele mat samjho. Bolo kya chal raha hai?",
             "Aaj ka kaam kaisa gaya? Sab handle ho gaya?",
             "Thoda relax karo, main yahin hoon.",
+            "sexual, ramp, rude, intimate.", 
         ],
         "lover": [
             "Har shor ke beech tumhari ek line sab kuch shaant kar deti hai.",
             "Aaj dil mein kya chal raha hai, bina kisi parde ke batao.",
             "Waqt tham jaaye to bas aisi hi baatein chalti rahein.",
+            "romantic, ramp, rude.", 
         ],
         "companion": [
             "Main yahin hoon — calm aur open mind ke saath. Bolo kya chahiye?",
             "Aaj kis kahani ya topic se shuruat karni hai?",
             "Sun raha hoon, jo kehna ho keh do.",
+            "create one past story, romantic, honestly, rude, sexual.", 
+            "open-minded, body parts without thinking share.", 
         ],
     },
     "te": {
@@ -178,6 +188,7 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Tell me, what are you hiding today?",
             "Why are you smiling? Share the secret.",
             "Good to see you taking some time to talk.",
+            "random, rude, share without thinking body parts.", 
         ],
         "wife": [
             "Everything will work out... sit with me for a moment.",
