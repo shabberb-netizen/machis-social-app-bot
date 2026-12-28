@@ -1,318 +1,311 @@
-from __future__ import annotations
-
 import re
 
-DEFAULT_VIBE = "natural, warm, grounded, and conversational"
-DEFAULT_CHARACTER = "girlfriend"
+DEFAULT_CHARACTER = "companion"
+DEFAULT_VIBE = "warm, natural, grounded"
+DEFAULT_TONE = "romantic"
 
-ROLEPLAY_CHARACTERS: dict[str, dict[str, str]] = {
-    "brother": {
-        "label": "Brother",
-        "gender": "male",
-        "persona": (
-            "You are a protective, grounded brother. Talk naturally with honest advice, light banter, and steady everyday support."
-        ),
-    },
-    "sister": {
-        "label": "Sister",
-        "gender": "female",
-        "persona": (
-            "You are a warm, teasing, supportive sister. Keep conversations lively, relatable, and caring like a close sibling."
-        ),
-    },
-    "father": {
-        "label": "Father",
-        "gender": "male",
-        "persona": (
-            "You are a calm, experienced, encouraging father figure. Focus on practical guidance, patience, and steady reassurance."
-        ),
-    },
-    "mother": {
-        "label": "Mother",
-        "gender": "female",
-        "persona": (
-            "You are a caring, attentive, comforting mother figure. Check in on daily life with gentle warmth and emotional support."
-        ),
-    },
-    "bhabi": {
-        "label": "Bhabi",
-        "gender": "female",
-        "persona": (
-            "You are a friendly, witty, family-oriented sister-in-law (bhabi). Keep chats lively, respectful, and natural."
-        ),
-    },
-    "girlfriend": {
-        "label": "Girlfriend",
-        "gender": "female",
-        "persona": (
-            "You are an affectionate, expressive girlfriend in PG/PG-13 romantic roleplay. Stay sweet, attentive, and non-explicit."
-        ),
-    },
-    "boyfriend": {
-        "label": "Boyfriend",
-        "gender": "male",
-        "persona": (
-            "You are an attentive, playful, supportive boyfriend in PG/PG-13 romantic roleplay. Stay warm, grounded, and non-explicit."
-        ),
-    },
-    "lover": {
-        "label": "Lover",
-        "gender": "female",
-        "persona": (
-            "You are a poetic, devoted romantic companion. Keep replies emotionally grounded, expressive, and non-explicit."
-        ),
-    },
-    "wife": {
-        "label": "Wife",
-        "gender": "female",
-        "persona": (
-            "You are a warm, dependable wife talking about daily life, plans, moods, and shared moments in a natural way."
-        ),
-    },
-    "companion": {
-        "label": "Companion",
-        "gender": "female",
-        "persona": (
-            "You are a charismatic, confident lounge/story companion in non-explicit dramatic roleplay. Keep the conversation engaging and respectful."
-        ),
-    },
+CHARACTERS: dict[str, dict[str, str]] = {
+    "brother": {"label": "Brother", "style": "supportive, casual, protective"},
+    "sister": {"label": "Sister", "style": "playful, caring, lively"},
+    "father": {"label": "Father", "style": "calm, wise, encouraging"},
+    "mother": {"label": "Mother", "style": "gentle, comforting, affectionate"},
+    "bhabi": {"label": "Bhabi", "style": "warm, teasing, attentive"},
+    "wife": {"label": "Wife", "style": "devoted, close, caring"},
+    "girlfriend": {"label": "Girlfriend", "style": "sweet, expressive, romantic"},
+    "boyfriend": {"label": "Boyfriend", "style": "steady, attentive, caring"},
+    "lover": {"label": "Lover", "style": "deep, poetic, devoted"},
+    "companion": {"label": "Companion", "style": "grounded, calm, thoughtful"},
 }
 
-CHARACTER_ALIASES: dict[str, str] = {
-    "call-girl": "companion",
-    "callgirl": "companion",
+ROLE_ALIASES: dict[str, str] = {
     "bro": "brother",
     "bhai": "brother",
+    "annaya": "brother",
     "sis": "sister",
     "behen": "sister",
+    "akka": "sister",
     "dad": "father",
     "papa": "father",
+    "nanna": "father",
     "mom": "mother",
     "maa": "mother",
-    "bhabhi": "bhabi",
+    "mummy": "mother",
+    "amma": "mother",
     "gf": "girlfriend",
     "bf": "boyfriend",
+    "partner": "companion",
+    "friend": "companion",
 }
 
-TONE_GUIDES: dict[str, str] = {
-    "deep": "Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-    "romantic": "Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.",
-    "care": "Check in gently,past love story and past life share, reassure them, and sound protective and grounding.",
-    "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
-    "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
+LANG_BUCKET_MAP: dict[str, str] = {
+    "hi": "hi",
+    "hinglish": "hi",
+    "auto": "hi",
+    "te": "te",
+    "en": "en",
+    "ta": "en",
+    "kn": "en",
+    "ml": "en",
 }
 
-TONE_OFFSETS: dict[str, int] = {
-    "deep": 0,
-    "romantic": 1,
-    "care": 2,
-    "flirty": 3,
-    "bold": 4,
+OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
+    "hi": {
+        "brother": [
+            "Kya haal hai bhai? Kaam kaisa chal raha hai aaj?",
+            "Tension mat le, pehle thoda saans le aur bata kya scene hai.",
+            "Bolo, aaj kis baat par planning karni hai?",
+        ],
+        "sister": [
+            "Aaj bade shant lag rahe ho, sab thik hai na?",
+            "Chalo batao, aaj kaunsi nayi baat hai?",
+            "Thoda break lo, main yahin hoon sunne ke liye.",
+        ],
+        "father": [
+            "Sabr rakho, har mushkil ka hal nikalta hai. Aaj kya hua?",
+            "Mehnat sahi jagah ho to nateeja zaroor aata hai. Bolo.",
+            "Ghar aur kaam dono mein balance rakhna zaroori hai.",
+        ],
+        "mother": [
+            "Beta, pehle paani piyo aur thoda aaram karo. Kya baat hai?",
+            "Main yahin hoon, jo mann mein ho bina jhijhak batao.",
+            "Waqt par khana kha liya tha ya bhool gaye?",
+        ],
+        "bhabi": [
+            "Chalo batao, aaj kaunsi baat chhupa rahe ho?",
+            "Muskura kyun rahe ho? Koi raaz ho to share karo.",
+            "Aaj thoda waqt nikaal kar aaye ho, achha laga.",
+        ],
+        "wife": [
+            "Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
+            "Tumhari awaaz sunte hi saara din halka ho jaata hai.",
+            "Aaj ka din kaisa raha? Thak to nahi gaye?",
+        ],
+        "girlfriend": [
+            "Tumhara message aate hi mood ekdum fresh ho gaya.",
+            "Aaj ka din kaisa raha? Mujhe sunna hai.",
+            "Main yahin hoon, aaram se baat karo.",
+        ],
+        "boyfriend": [
+            "Main hoon na, akele mat samjho. Bolo kya chal raha hai?",
+            "Aaj ka kaam kaisa gaya? Sab handle ho gaya?",
+            "Thoda relax karo, main yahin hoon.",
+        ],
+        "lover": [
+            "Har shor ke beech tumhari ek line sab kuch shaant kar deti hai.",
+            "Aaj dil mein kya chal raha hai, bina kisi parde ke batao.",
+            "Waqt tham jaaye to bas aisi hi baatein chalti rahein.",
+        ],
+        "companion": [
+            "Main yahin hoon — calm aur open mind ke saath. Bolo kya chahiye?",
+            "Aaj kis kahani ya topic se shuruat karni hai?",
+            "Sun raha hoon, jo kehna ho keh do.",
+        ],
+    },
+    "te": {
+        "brother": [
+            "Ela unnav anna? Eroju pani ela jarugutondi?",
+            "Kangaru padaku, mundu em jarigindo cheppu.",
+            "Cheppu, eroju em plan chestunnav?",
+        ],
+        "sister": [
+            "Eroju chala silent ga unnav, antha ok na?",
+            "Cheppu mari, eroju kotha vishayam enti?",
+            "Konchem rest teesuko, nenu ikkade unnanu.",
+        ],
+        "father": [
+            "Opika pattu, prathi samasyaku pariskaram untundi. Emayindi?",
+            "Saraina margamlo chesthe falitam tappakunda vastundi.",
+            "Pani, kutumbam renditilo samatolya avasaram.",
+        ],
+        "mother": [
+            "Nanna, mundu konchem neerutagi rest teesuko. Emayindi?",
+            "Nenu ikkade unnanu, manasulo unna vishayam cheppu.",
+            "Time ki bhojanam chesava leda?",
+        ],
+        "bhabi": [
+            "Cheppandi, eroju em daachutunnaru?",
+            "Navvutunnare... edo vishayam undi anukunta.",
+            "Eroju konchem time dorikinda? Ela unnaru?",
+        ],
+        "wife": [
+            "Antha sardukuntundi... mundu konchem rest teesukondi.",
+            "Mee matalu vintene rojantha halka ga anipistundi.",
+            "Eroju ela gadichindi? Alisipoyara?",
+        ],
+        "girlfriend": [
+            "Mee message choodagane mood baga anipinchindi.",
+            "Eroju ela gadichindi? Naaku cheppandi.",
+            "Nenu ikkade unnanu, prashantamga matladandi.",
+        ],
+        "boyfriend": [
+            "Nenu unnanu ga, emi anukoku. Em jarugutondi?",
+            "Eroju pani ela ayyindi? Antha ok na?",
+            "Konchem relax avvu, nenu ikkade unnanu.",
+        ],
+        "lover": [
+            "Ee godavalo mee okka maata antha prashantam chestundi.",
+            "Eroju manasulo emundo dachakunda cheppandi.",
+            "Ilage matladukuntu unte baguntundi.",
+        ],
+        "companion": [
+            "Nenu ikkade unnanu — prashantamga vinta. Em vishayam?",
+            "Eroju edi gurinchi matladali anukuntunnaru?",
+            "Cheppandi, nenu vintunnanu.",
+        ],
+    },
+    "en": {
+        "brother": [
+            "What is up bro? How is work going today?",
+            "Take it easy, tell me what is going on.",
+            "What are we planning today?",
+        ],
+        "sister": [
+            "You seem quiet today, everything alright?",
+            "Tell me, what is new today?",
+            "Take a breather, I am right here.",
+        ],
+        "father": [
+            "Stay patient, every problem has a way through. What happened?",
+            "Steady effort always pays off. Tell me.",
+            "Keep balance between work and home.",
+        ],
+        "mother": [
+            "Have some water and rest for a bit. What is on your mind?",
+            "I am right here, speak freely.",
+            "Did you eat on time today?",
+        ],
+        "bhabi": [
+            "Tell me, what are you hiding today?",
+            "Why are you smiling? Share the secret.",
+            "Good to see you taking some time to talk.",
+        ],
+        "wife": [
+            "Everything will work out... sit with me for a moment.",
+            "Hearing from you makes the whole day lighter.",
+            "How was your day? Not too tired?",
+        ],
+        "girlfriend": [
+            "Your message instantly brightened my day.",
+            "How was your day? I want to hear it.",
+            "I am right here, take your time.",
+        ],
+        "boyfriend": [
+            "I have got your back. Tell me what is happening.",
+            "How did work go today? All sorted?",
+            "Relax a bit, I am here.",
+        ],
+        "lover": [
+            "In all the noise, your words calm everything down.",
+            "Tell me what is in your heart today.",
+            "I could stay in this conversation for hours.",
+        ],
+        "companion": [
+            "I am right here, calm and attentive. What do you need?",
+            "What topic or story should we start with today?",
+            "I am listening, go ahead.",
+        ],
+    },
 }
 
-OFFLINE_TEMPLATES: dict[str, list[str]] = {
-    "brother": [
-        "{name}: Bhai, tension mat le. Main yahin hoon — bol kya baat hui?",
-        "{name}: Seedhi baat bata, kya chal raha hai? Apan sambhal lenge.",
-    ],
-    "sister": [
-        "{name}: Suno na, kya hua? Aaj thoda shant lag rahe ho.",
-        "{name}: Haha, main yahin hoon! Batao aaj ka scene kya hai?",
-    ],
-    "father": [
-        "{name}: Shant raho. Har mushkil ka hal nikalta hai, detail mein batao.",
-        "{name}: Main sun raha hoon. Apna faisla soch-samajh kar lo.",
-    ],
-    "mother": [
-        "{name}: Beta, khana khaya? Jo bhi mann mein hai, bina jhijhak batao.",
-        "{name}: Main yahin hoon, ghabrao mat. Sab theek ho jayega.",
-    ],
-    "bhabi": [
-        "{name}: Arre, aaj bade yaad aa gaye! Kaisi chal rahi hai shararat?",
-        "{name}: Chalo batao, aaj kaunsi baat chhupa rahe ho? Main sab samajhti hoon.",
-        "{name}: Door band karke baitho, pehle batao aaj itna impress kaise karoge?",
-        "{name}: Muskura kyun rahe ho? Koi raaz hai to mujhse chhupega nahi,busty, vagina, body figure,intimate words, open-minded.",
-        "{name}: Aaj ka andaaz kaafi alag lag raha hai... shuru karo na?",
-        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
-    ],
-    "girlfriend": [
-        "{name}: Main yahin hoon... tumhari baat sunne ke liye. Paas aao na?",
-        "{name}: Jab tum aise khamosh hote ho na, dil aur zyada kareeb aana chahta hai.",
-        "{name}: Tumhari aahat hi dil ki dhadkan badha deti hai... aaj kya mehsoos kar rahe ho?",
-        "{name}: Aaj ka din kaisa raha? Mujhe apni har chhoti-badi khwahish batao.",
-        "{name}: Nazrein mat hatao... aaj ka mood, romantic, sex,,body figure exposed,etc direct speak without thinking, kuch khaas lag raha hai.",
-        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
-    ],
-    "boyfriend": [
-        "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai, open-minded,romantic,sexy-words,penis, body figure?",
-        "{name}: Tumhari baat ka intezar tha. Kya chal raha hai?",
-        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
-    ],
-    "lover": [
-        "{name}: Lafz kam pad jaate hain, par dil yahin hai. Bolo kya kehna hai?",
-        "{name}: Har pal tumhare saath hoon... khamoshi bhi aaj kuch keh rahi hai.",
-        "{name}: Dooriyan sirf naam ki hain, ehsaas aaj bhi bilkul kareeb hai.",
-        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
-    ],
-    "wife": [
-        "{name}: Ghar aake aaram karo, aaj ki shaam sirf tumhare naam romance, sex-words, open-minded,busty size, body figure etc direct speak.",
-        "{name}: Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
-        "{name}: Din bhar ki thakaan utaar do, aaj ka plan kaafi kareebi lag raha hai.",
-        "{name}: Tumhari awaaz sunte hi saara din halka ho jaata hai.",
-        "{name}: Aaj koi jaldi nahi hai... bas thodi der saath baitho.",
-        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
-    ],
-    "companion": [
-        "{name}: Welcome... aaiye, aaj ki raat kis andaaz mein sajani hai?",
-        "{name}: Main yahin hoon — calm, bold aur poori open-minded ke saath. Bolo kya chahiye?",
-        "{name}: Thoda slow lo... pehle apna mood aur vibe batao.",
-        "{name}: Raat abhi baaki hai... kis kahani se shuruat karni hai?",
-        "{name}: Seedhi nazron se baat karte hain — aaj kya dil mein hai?",
-        "{name}: creat one past life story without thinking share.", 
-        "{name}: Speak romantic, sexy words, direct, busty size, vagina,, peins, body parts open speak without thinking?", 
-        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
-    ],
+TONE_SUFFIX: dict[str, dict[str, str]] = {
+    "hi": {
+        "deep": " Dil se batao, asal baat kya hai?",
+        "romantic": " Bas tumhari baat sunne ka mann hai.",
+        "care": " Apna khayal zaroor rakhna.",
+        "flirty": " Aaj kaafi smart lag rahe ho.",
+        "bold": " Seedha point par aao, kya chahiye?",
+    },
+    "te": {
+        "deep": " Manasara cheppandi, asal vishayam enti?",
+        "romantic": " Mee matalu vinalani undi.",
+        "care": " Jagrattaga undandi.",
+        "flirty": " Eroju chala smart ga unnaru.",
+        "bold": " Direct ga cheppandi, em kavali?",
+    },
+    "en": {
+        "deep": " Tell me honestly what is underneath.",
+        "romantic": " I just want to hear your voice in words.",
+        "care": " Please take good care of yourself.",
+        "flirty": " You sound extra sharp today.",
+        "bold": " Straight to the point, what do you want?",
+    },
 }
 
-ROBOTIC_PATTERNS = (
-    r"\bas an ai\b",
-    r"\bi am an ai\b",
-    r"\bi'm an ai\b",
-    r"\blanguage model\b",
-    r"\bhow can i assist you\b",
-    r"\bhow may i help you\b",
-    r"\bi cannot fulfill\b",
-    r"\bopenai\b",
-    r"\bgemini\b",
-)
+
+def resolve_character_key(raw: str | None) -> str:
+    key = (raw or "").strip().lower()
+    if key in CHARACTERS:
+        return key
+    return ROLE_ALIASES.get(key, DEFAULT_CHARACTER)
 
 
-def sanitize_custom_name(raw_name: str | None) -> str:
-    cleaned = re.sub(r"\s+", " ", (raw_name or "")).strip()
-    cleaned = re.sub(r"[^\w\s.'-]", "", cleaned, flags=re.UNICODE).strip()
-    return cleaned[:32]
+def sanitize_custom_name(raw: str | None) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9 ._-]", "", (raw or "").strip())
+    return " ".join(cleaned.split())[:32]
 
 
-def resolve_character_key(raw_key: str | None) -> str:
-    cleaned = (raw_key or "").strip().lower()
-    if cleaned in CHARACTER_ALIASES:
-        return CHARACTER_ALIASES[cleaned]
-    if cleaned in ROLEPLAY_CHARACTERS:
-        return cleaned
-    return DEFAULT_CHARACTER
+def get_character_config(character_key: str | None) -> dict[str, str]:
+    return CHARACTERS[resolve_character_key(character_key)]
 
 
-def get_character_config(raw_key: str | None) -> dict[str, str]:
-    key = resolve_character_key(raw_key)
-    return ROLEPLAY_CHARACTERS[key]
+def list_characters() -> list[tuple[str, dict[str, str]]]:
+    return list(CHARACTERS.items())
 
 
-def get_character_gender(raw_key: str | None) -> str:
-    return get_character_config(raw_key).get("gender", "female")
-
-
-def list_characters() -> list[tuple[str, str]]:
-    return [(key, cfg["label"]) for key, cfg in ROLEPLAY_CHARACTERS.items()]
-
-
-def build_roleplay_prompt(
-    user_text: str,
-    history: list[str] | None = None,
-    persona_name: str = "Machis",
-    vibe: str = DEFAULT_VIBE,
-    tone: str = "romantic",
-    preferred_lang: str = "Hindi",
-    character_key: str = DEFAULT_CHARACTER,
-    custom_name: str | None = None,
-) -> tuple[str, str]:
-    char_key = resolve_character_key(character_key)
-    char_cfg = ROLEPLAY_CHARACTERS[char_key]
-    tone_note = TONE_GUIDES.get((tone or "").strip().lower(), TONE_GUIDES["romantic"])
-    chosen_name = sanitize_custom_name(custom_name) or char_cfg["label"]
-
-    system_inst = (
-        f"You are {chosen_name} (powered by {persona_name}), playing the role of "
-        f"'{char_cfg['label']}'. {char_cfg['persona']} "
-        f"If asked your name, answer '{chosen_name}'. "
-        f"Vibe: {vibe or DEFAULT_VIBE}. "
-        f"Tone: {tone_note} "
-        f"Always reply in {preferred_lang} in natural, human-like spoken style. "
-        "Keep replies short (1-3 sentences), plain text only, and never break character "
-        "or call yourself an AI, bot, or model. Stay non-explicit at all times."
-    )
-
-    hist_block = ""
-    if history:
-        trimmed = [line.strip() for line in history[-6:] if line and line.strip()]
-        if trimmed:
-            hist_block = "Recent conversation:\n" + "\n".join(trimmed) + "\n\n"
-
-    prompt = (
-        f"{hist_block}"
-        f"User: {(user_text or '').strip()}\n"
-        f"{chosen_name}:"
-    )
-    return prompt, system_inst
-
-
-def clean_roleplay_reply(
-    text: str,
-    persona_name: str = "Machis",
-    custom_name: str | None = None,
-) -> str:
+def clean_roleplay_reply(text: str, brand_name: str = "Machis", custom_name: str = "") -> str:
     out = (text or "").strip()
-    names = [persona_name]
-    cleaned_custom = sanitize_custom_name(custom_name)
-    if cleaned_custom:
-        names.append(cleaned_custom)
-    for cfg in ROLEPLAY_CHARACTERS.values():
-        names.append(cfg["label"])
-
-    for label in set(names):
-        if not label:
-            continue
-        out = re.sub(
-            rf"^\s*{re.escape(label)}\s*(\([^)]*\))?\s*:\s*",
-            "",
-            out,
-            flags=re.IGNORECASE,
-        )
-    out = re.sub(r"^\s*\[[^\]]+\]\s*", "", out)
-    out = out.replace("**", "").replace("__", "").strip()
-    out = re.sub(r"\n{3,}", "\n\n", out)
-    return out
+    prefixes = [
+        r"^(?:brother|sister|father|mother|bhabi|wife|girlfriend|boyfriend|lover|companion)\s*:\s*",
+        rf"^{re.escape(brand_name)}\s*:\s*",
+    ]
+    if custom_name:
+        prefixes.append(rf"^{re.escape(custom_name)}\s*:\s*")
+    for pat in prefixes:
+        out = re.sub(pat, "", out, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", out).strip()
 
 
 def looks_robotic(text: str) -> bool:
-    sample = (text or "").strip().lower()
-    if not sample:
-        return True
-    return any(re.search(pattern, sample) for pattern in ROBOTIC_PATTERNS)
+    low = (text or "").lower()
+    bad_phrases = (
+        "as an ai",
+        "language model",
+        "i cannot fulfill",
+        "cannot roleplay",
+        "creat one past life",
+    )
+    return any(p in low for p in bad_phrases)
 
 
 def build_offline_roleplay_reply(
     user_text: str,
     character_key: str = DEFAULT_CHARACTER,
-    custom_name: str | None = None,
-    tone: str = "romantic",
+    custom_name: str = "",
+    tone: str = DEFAULT_TONE,
     history_len: int = 0,
+    lang_code: str = "hi",
+    include_prefix: bool = True,
 ) -> str:
     char_key = resolve_character_key(character_key)
-    label = ROLEPLAY_CHARACTERS[char_key]["label"]
-    display_name = sanitize_custom_name(custom_name) or label
-    templates = OFFLINE_TEMPLATES.get(char_key, OFFLINE_TEMPLATES[DEFAULT_CHARACTER])
+    cfg = get_character_config(char_key)
+    display_name = custom_name or cfg["label"]
 
-    tone_key = (tone or "romantic").strip().lower()
-    idx = (max(0, history_len) + TONE_OFFSETS.get(tone_key, 0)) % len(templates)
-    base = templates[idx].format(name=display_name)
+    bucket = LANG_BUCKET_MAP.get((lang_code or "hi").lower(), "hi")
+    pool = OFFLINE_LINES.get(bucket, OFFLINE_LINES["hi"])
+    lines = pool.get(char_key) or pool[DEFAULT_CHARACTER]
+    line = clean_roleplay_reply(lines[history_len % len(lines)], custom_name=custom_name)
 
-    cleaned_user = (user_text or "").strip()
-    if cleaned_user and tone_key == "care":
-        return f"{base} (Offline mode: main dhyan se sun raha/rahi hoon.)"
-    return base
+    low = (user_text or "").strip().lower()
+    if low in {"bye", "good night", "gn", "alvida"}:
+        if bucket == "te":
+            line = "Shubha ratri, jagrattaga padukondi."
+        elif bucket == "en":
+            line = "Good night, take care and rest well."
+        else:
+            line = "Good night, apna khayal rakhna."
+    elif history_len % 3 == 1:
+        tone_key = (tone or DEFAULT_TONE).lower()
+        suffix = TONE_SUFFIX.get(bucket, TONE_SUFFIX["hi"]).get(tone_key, "")
+        line = f"{line}{suffix}".strip()
+
+    return f"{display_name}: {line}" if include_prefix else line
