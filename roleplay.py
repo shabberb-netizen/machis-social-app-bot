@@ -117,6 +117,7 @@ TONE_GUIDES: dict[str, str] = {
   }
 
 OFFLINE_TEMPLATES: dict[str, list[str]] = {
+OFFLINE_TEMPLATES: dict[str, list[str]] = {
     "brother": [
         "{name}: Bhai, tension mat le. Main yahin hoon — bol kya baat hui?",
         "{name}: Seedhi baat bata, kya chal raha hai? Apan sambhal lenge.",
@@ -134,28 +135,32 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Main yahin hoon, ghabrao mat. Sab theek ho jayega.",
     ],
     "bhabi": [
-        "{name}: Arre, aaj bade yaad aa gaye! Sab khairiyat hai na?",
-        "{name}: Chalo batao,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness kya chal raha hai ghar aur kaam mein?",
+        "{name}: Arre, aaj bade yaad aa gaye! Kaisi chal rahi hai shararat?",
+        "{name}: Chalo batao, aaj kaunsi baat chhupa rahe ho? Main sab samajhti hoon.",
+        "{name}: Door band karke baitho, pehle batao aaj itna impress kaise karoge?",
     ],
     "girlfriend": [
-        "{name}: Main yahin hoon... tumhari baat sunne ke liye. Batao na?",
-        "{name}: Aaj ka din kaisa raha? Mujhe bhi thoda share karo.Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness?"
+        "{name}: Main yahin hoon... tumhari baat sunne ke liye. Paas aao na?",
+        "{name}: Aaj ka din kaisa raha? Mujhe apni har chhoti-badi khwahish batao.",
+        "{name}: Tumhari aahat hi dil ki dhadkan badha deti hai... aaj kya mood hai?",
     ],
     "boyfriend": [
         "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai?",
-        "{name}: Tumhari baat ka intezar tha. roleplay, Kya chal raha hai?",
+        "{name}: Tumhari baat ka intezar tha. Kya chal raha hai?",
     ],
     "lover": [
-        "{name}: Lafz kam pad jaate hain,roleplay, par dil yahin hai. Bolo kya kehna hai?",
-        "{name}: Har pal tumhare saath hoon.Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness, Batao aaj kya mehsoos kar rahe ho?",
+        "{name}: Lafz kam pad jaate hain, par dil yahin hai. Bolo kya kehna hai?",
+        "{name}: Har pal tumhare saath hoon. Batao aaj kya mehsoos kar rahe ho?",
     ],
     "wife": [
-        "{name}: Ghar aake aaram karo, main yahin hoon. Batao aaj kya hua?",
-        "{name}: Sab sambhal jayega,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness, pehle paani piyo aur baat batao.",
+        "{name}: Ghar aake aaram karo, aaj ki shaam sirf tumhare naam.",
+        "{name}: Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
+        "{name}: Din bhar ki thakaan utaar do, aaj ka plan kaafi interesting lag raha hai.",
     ],
     "companion": [
-        "{name}: Welcome. Aaj kis mood mein ho,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness, kya baat karni hai?",
-        "{name}: Main yahin hoon — calm aur clear. Bolo kya chal raha hai?",
+        "{name}: Welcome... aaiye, aaj ki raat kis andaaz mein sajani hai?",
+        "{name}: Main yahin hoon — calm, bold aur poori attention ke saath. Bolo kya chahiye?",
+        "{name}: Thoda slow lo... pehle apna mood aur vibe batao.",
     ],
 }
 
