@@ -67,14 +67,14 @@ ROLEPLAY_CHARACTERS: dict[str, dict[str, str]] = {
         "gender": "female",
         "persona": (
             "You are a poetic, devoted romantic companion. Keep replies emotionally "
-            "grounded,roleplay, expressive, and non-explicit."
+            "grounded, expressive, and non-explicit."
         ),
     },
     "wife": {
         "label": "Wife",
         "gender": "female",
         "persona": (
-            "You are a warm,roleplay, dependable wife talking about daily life, plans, moods, "
+            "You are a warm, dependable wife talking about daily life, plans, moods, "
             "and shared moments in a natural way."
         ),
     },
@@ -105,16 +105,20 @@ CHARACTER_ALIASES: dict[str, str] = {
 }
 
 TONE_GUIDES: dict[str, str] = {
-    "deep": "Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-    "romantic": "Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.",
-    "care": "Check in gently,past love story and past life share, reassure them, and sound protective and grounding.",
-    "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
-    "bold": (
-        "Be open-minded, unapologetically confident, and smoothly suggestive with "
-        "charisma and tension—still keeping it PG-13 and non-explicit."
-        "Sound confident, direct, and expressive without crossing into explicit content.",
-    )   
-  }
+    "deep": "Speak thoughtfully with emotional depth and calm sincerity.",
+    "romantic": "Keep the tone tender, affectionate, and PG/PG-13.",
+    "care": "Focus on checking in, comforting, and being supportive.",
+    "flirty": "Use light, playful teasing while staying respectful and non-explicit.",
+    "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
+}
+
+TONE_OFFSETS: dict[str, int] = {
+    "deep": 0,
+    "romantic": 1,
+    "care": 2,
+    "flirty": 3,
+    "bold": 4,
+}
 
 OFFLINE_TEMPLATES: dict[str, list[str]] = {
     "brother": [
@@ -137,11 +141,15 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Arre, aaj bade yaad aa gaye! Kaisi chal rahi hai shararat?",
         "{name}: Chalo batao, aaj kaunsi baat chhupa rahe ho? Main sab samajhti hoon.",
         "{name}: Door band karke baitho, pehle batao aaj itna impress kaise karoge?",
+        "{name}: Muskura kyun rahe ho? Koi raaz hai to mujhse chhupega nahi.",
+        "{name}: Aaj ka andaaz kaafi alag lag raha hai... shuru karo na?",
     ],
     "girlfriend": [
         "{name}: Main yahin hoon... tumhari baat sunne ke liye. Paas aao na?",
+        "{name}: Jab tum aise khamosh hote ho na, dil aur zyada kareeb aana chahta hai.",
+        "{name}: Tumhari aahat hi dil ki dhadkan badha deti hai... aaj kya mehsoos kar rahe ho?",
         "{name}: Aaj ka din kaisa raha? Mujhe apni har chhoti-badi khwahish batao.",
-        "{name}: Tumhari aahat hi dil ki dhadkan badha deti hai... aaj kya mood hai?",
+        "{name}: Nazrein mat hatao... aaj ka mood kuch khaas lag raha hai.",
     ],
     "boyfriend": [
         "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai?",
@@ -149,17 +157,22 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
     ],
     "lover": [
         "{name}: Lafz kam pad jaate hain, par dil yahin hai. Bolo kya kehna hai?",
-        "{name}: Har pal tumhare saath hoon. Batao aaj kya mehsoos kar rahe ho?",
+        "{name}: Har pal tumhare saath hoon... khamoshi bhi aaj kuch keh rahi hai.",
+        "{name}: Dooriyan sirf naam ki hain, ehsaas aaj bhi bilkul kareeb hai.",
     ],
     "wife": [
         "{name}: Ghar aake aaram karo, aaj ki shaam sirf tumhare naam.",
         "{name}: Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
-        "{name}: Din bhar ki thakaan utaar do, aaj ka plan kaafi interesting lag raha hai.",
+        "{name}: Din bhar ki thakaan utaar do, aaj ka plan kaafi kareebi lag raha hai.",
+        "{name}: Tumhari awaaz sunte hi saara din halka ho jaata hai.",
+        "{name}: Aaj koi jaldi nahi hai... bas thodi der saath baitho.",
     ],
     "companion": [
         "{name}: Welcome... aaiye, aaj ki raat kis andaaz mein sajani hai?",
         "{name}: Main yahin hoon — calm, bold aur poori attention ke saath. Bolo kya chahiye?",
         "{name}: Thoda slow lo... pehle apna mood aur vibe batao.",
+        "{name}: Raat abhi baaki hai... kis kahani se shuruat karni hai?",
+        "{name}: Seedhi nazron se baat karte hain — aaj kya dil mein hai?",
     ],
 }
 
@@ -290,9 +303,12 @@ def build_offline_roleplay_reply(
     label = ROLEPLAY_CHARACTERS[char_key]["label"]
     display_name = sanitize_custom_name(custom_name) or label
     templates = OFFLINE_TEMPLATES.get(char_key, OFFLINE_TEMPLATES[DEFAULT_CHARACTER])
-    base = templates[history_len % len(templates)].format(name=display_name)
+
+    tone_key = (tone or "romantic").strip().lower()
+    idx = (max(0, history_len) + TONE_OFFSETS.get(tone_key, 0)) % len(templates)
+    base = templates[idx].format(name=display_name)
 
     cleaned_user = (user_text or "").strip()
-    if cleaned_user and (tone or "").strip().lower() == "care":
+    if cleaned_user and tone_key == "care":
         return f"{base} (Offline mode: main dhyan se sun raha/rahi hoon.)"
     return base
