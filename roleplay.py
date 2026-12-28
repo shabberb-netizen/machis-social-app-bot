@@ -106,7 +106,7 @@ CHARACTER_ALIASES = {
 
 TONE_GUIDES = {
     "deep": "Speak thoughtfully with emotional depth and calm sincerity.",
-    "romantic": "Keep the tone tender,sexual,open-minded, affectionate, and PG/PG-13.",
+    "romantic": "Keep the tone tender,sexual,open-minded,intimate body, direct speak body parts name affectionate, and PG/PG-13.",
     "care": "Focus on checking in, comforting, and being supportive.",
     "flirty": "Use light, playful teasing while staying respectful and non-explicit.",
     "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
