@@ -45,7 +45,7 @@ USERS_FILE = DATA_DIR / "known_users.json"
 ROLEPLAY_STATE_FILE = DATA_DIR / "roleplay_profiles.json"
 NOTES_STATE_FILE = DATA_DIR / "user_notes.json"
 CODES_FILE = BASE_DIR / "prompt_codes.json"
-FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
+FALLBACK_CODES_FILE = BASE_DIR / "prompt_codes.json"
 
 BRAND_NAME = "Machis"
 LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
