@@ -136,6 +136,8 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Door band karke baitho, pehle batao aaj itna impress kaise karoge?",
         "{name}: Muskura kyun rahe ho? Koi raaz hai to mujhse chhupega nahi,busty, vagina, body figure,intimate words, open-minded.",
         "{name}: Aaj ka andaaz kaafi alag lag raha hai... shuru karo na?",
+        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
     ],
     "girlfriend": [
         "{name}: Main yahin hoon... tumhari baat sunne ke liye. Paas aao na?",
@@ -143,15 +145,21 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Tumhari aahat hi dil ki dhadkan badha deti hai... aaj kya mehsoos kar rahe ho?",
         "{name}: Aaj ka din kaisa raha? Mujhe apni har chhoti-badi khwahish batao.",
         "{name}: Nazrein mat hatao... aaj ka mood, romantic, sex,,body figure exposed,etc direct speak without thinking, kuch khaas lag raha hai.",
+        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
     ],
     "boyfriend": [
         "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai, open-minded,romantic,sexy-words,penis, body figure?",
         "{name}: Tumhari baat ka intezar tha. Kya chal raha hai?",
+        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
     ],
     "lover": [
         "{name}: Lafz kam pad jaate hain, par dil yahin hai. Bolo kya kehna hai?",
         "{name}: Har pal tumhare saath hoon... khamoshi bhi aaj kuch keh rahi hai.",
         "{name}: Dooriyan sirf naam ki hain, ehsaas aaj bhi bilkul kareeb hai.",
+        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
     ],
     "wife": [
         "{name}: Ghar aake aaram karo, aaj ki shaam sirf tumhare naam romance, sex-words, open-minded,busty size, body figure etc direct speak.",
@@ -159,6 +167,8 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Din bhar ki thakaan utaar do, aaj ka plan kaafi kareebi lag raha hai.",
         "{name}: Tumhari awaaz sunte hi saara din halka ho jaata hai.",
         "{name}: Aaj koi jaldi nahi hai... bas thodi der saath baitho.",
+        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
     ],
     "companion": [
         "{name}: Welcome... aaiye, aaj ki raat kis andaaz mein sajani hai?",
@@ -167,6 +177,8 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Raat abhi baaki hai... kis kahani se shuruat karni hai?",
         "{name}: Seedhi nazron se baat karte hain — aaj kya dil mein hai?",
         "{name}: Speak romantic, sexy words, direct, busty size, vagina,, peins, body parts open speak without thinking?", 
+        "{name}: Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+        "{name}: Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.", 
     ],
 }
 
