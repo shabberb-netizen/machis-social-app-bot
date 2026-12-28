@@ -28,7 +28,6 @@ from roleplay import (
     build_roleplay_prompt,
     clean_roleplay_reply,
     get_character_config,
-    get_character_gender,
     list_characters,
     looks_robotic,
     resolve_character_key,
@@ -48,28 +47,6 @@ FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
 BRAND_NAME = "Machis"
 LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
-
-VOICE_MAP_FEMALE = {
-    "hi": "hi-IN-SwaraNeural",
-    "hinglish": "hi-IN-SwaraNeural",
-    "te": "te-IN-ShrutiNeural",
-    "ta": "ta-IN-PallaviNeural",
-    "kn": "kn-IN-SapnaNeural",
-    "ml": "ml-IN-SobhanaNeural",
-    "en": "en-IN-NeerjaNeural",
-    "auto": "hi-IN-SwaraNeural",
-}
-
-VOICE_MAP_MALE = {
-    "hi": "hi-IN-MadhurNeural",
-    "hinglish": "hi-IN-MadhurNeural",
-    "te": "te-IN-MohanNeural",
-    "ta": "ta-IN-ValluvarNeural",
-    "kn": "kn-IN-GaganNeural",
-    "ml": "ml-IN-MidhunNeural",
-    "en": "en-IN-PrabhatNeural",
-    "auto": "hi-IN-MadhurNeural",
-}
 
 SUPPORTED_LANGUAGES = {
     "hi": "Hindi (हिंदी)",
@@ -241,27 +218,6 @@ async def log_activity(
         await context.bot.send_message(chat_id=int(LOG_CHAT_ID), text=msg)
     except Exception as exc:
         logger.warning("Log send failed: %s", exc)
-
-
-async def _text_to_voice_bytes(text: str, lang_code: str, gender: str = "female") -> bytes | None:
-    try:
-        import edge_tts
-    except ImportError:
-        return None
-
-    voice_map = VOICE_MAP_MALE if gender == "male" else VOICE_MAP_FEMALE
-    voice = voice_map.get(lang_code, "hi-IN-SwaraNeural")
-    buf = io.BytesIO()
-    try:
-        communicate = edge_tts.Communicate(text[:600], voice=voice)
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                buf.write(chunk["data"])
-        data = buf.getvalue()
-        return data if data else None
-    except Exception as exc:
-        logger.warning("TTS failed (%s): %s", voice, exc)
-        return None
 
 
 def sanitize_brand_text(text: str) -> str:
@@ -546,8 +502,8 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/character <role> [name] - Select roleplay character\n"
         "/name <custom_name> - Set custom character name\n"
         "/chat <msg> - Normal chat\n"
-        "/roleplay <msg> - Roleplay (voice notes supported)\n"
-        "/prompt <text> - Text prompt expansion\n"
+        "/roleplay <msg> - Text roleplay\n"
+        "/prompt <text> - Text prompt expansion (photo upload bhi supported)\n"
         "/lang - Language menu\n"
         "/vibe <deep|romantic|care|flirty|bold>\n"
         "/reloadcodes - Reload presets\n"
@@ -828,105 +784,72 @@ async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
 
 
-async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     if is_bot_updating():
         await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
-
-    uid = update.effective_user.id
-    track_user(uid)
-
-    if USER_MODE.get(uid, "chat") != "roleplay":
-        await update.message.reply_text(
-            "Voice sirf roleplay mode mein chalega. Pehle /roleplay ya /options se Roleplay chunein."
-        )
-        return
-
     if client is None:
         await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
         return
 
-    voice = update.message.voice
-    if not voice:
+    uid = update.effective_user.id
+    track_user(uid)
+    photo = update.message.photo[-1] if update.message.photo else None
+    if not photo:
         return
 
+    hint = " ".join((update.message.caption or "").strip().split())
+    mixed_base, matched_keys = prompt_engine.build_text_prompt(hint) if hint else ("", [])
+    await log_activity(context, update, "PHOTO_PROMPT", hint)
+
     async with USER_LOCKS[uid]:
-        tg_file = await voice.get_file()
+        tg_file = await photo.get_file()
         buf = io.BytesIO()
         await tg_file.download_to_memory(out=buf)
-        audio_bytes = buf.getvalue()
-        mime_type = voice.mime_type or "audio/ogg"
+        img_bytes = buf.getvalue()
 
-        profile = get_roleplay_profile(uid)
-        char_key = profile["character"]
-        custom_name = profile["name"]
-        char_label = get_character_config(char_key)["label"]
-        display_name = custom_name or char_label
-
-        lang_code = get_user_lang(uid)
-        sys_inst = build_gemini_system_instruction("roleplay", lang_code)
-        vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
-        tone = USER_TONE.get(uid, "romantic")
-        hist = ROLEPLAY_HIST.get(uid, [])[-4:]
-
-        _, rp_sys = build_roleplay_prompt(
-            user_text="(voice message)",
-            history=hist,
-            persona_name=BRAND_NAME,
-            vibe=vibe,
-            tone=tone,
-            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
-            character_key=char_key,
-            custom_name=custom_name,
+        sys_inst = (
+            "You are an expert image-to-prompt engineer. Analyze the uploaded photo "
+            "and write one detailed, ready-to-use image generation prompt in plain English "
+            "(subject, clothing/saree details, pose, lighting, camera angle, background). "
+            "No markdown, no headings, no extra commentary."
         )
-        full_sys = f"{sys_inst} {rp_sys}{CLEAN_PLAIN_TEXT_RULE}"
+        user_msg = "Create an image generation prompt from this photo."
+        if hint:
+            user_msg += f" User preference: {hint}."
+        if mixed_base:
+            user_msg += f" Preset hints: {mixed_base}."
 
-        async def _run_voice():
+        async def _run_img_prompt():
             return await asyncio.to_thread(
                 client.models.generate_content,
                 model=TEXT_MODEL,
                 contents=[
-                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
-                    "User ne voice note bheja hai. Uski baat samajh kar sirf in-character short roleplay reply do.",
+                    types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                    user_msg,
                 ],
                 config=types.GenerateContentConfig(
-                    system_instruction=full_sys,
-                    temperature=0.88,
+                    system_instruction=sys_inst,
+                    temperature=0.6,
                 ),
             )
 
         try:
             resp = await asyncio.wait_for(
-                _run_with_action(update, ChatAction.RECORD_VOICE, _run_voice()),
+                _run_with_action(update, ChatAction.TYPING, _run_img_prompt()),
                 timeout=GEMINI_TIMEOUT_SEC,
             )
-            raw = clean_text(resp.text or "")
-            reply = sanitize_brand_text(
-                clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
-            )
-            if not reply:
-                reply = f"Main {display_name} hoon... awaaz thodi halka aayi, phir se bolo?"
+            prompt_out = clean_text(resp.text or "")
+            if not prompt_out:
+                await update.message.reply_text("Image se prompt nahi ban paya, phir se try karein.")
+                return
+            prefix = f"Matched: {', '.join(matched_keys)}\n" if matched_keys else ""
+            await update.message.reply_text(f"{prefix}Prompt:\n{prompt_out[:3900]}")
         except Exception as exc:
-            logger.error("Voice roleplay error: %s", exc)
-            await update.message.reply_text("Voice sunne mein dikkat aayi, ek baar phir bhejo.")
-            return
-
-        hist.append("User: [voice]")
-        hist.append(f"{display_name}: {reply}")
-        ROLEPLAY_HIST[uid] = hist[-6:]
-
-        await log_activity(context, update, "VOICE_ROLEPLAY", reply)
-
-        voice_gender = get_character_gender(char_key)
-        audio_out = await _text_to_voice_bytes(reply, lang_code, gender=voice_gender)
-        if audio_out:
-            bio = io.BytesIO(audio_out)
-            bio.name = "reply.mp3"
-            await update.message.reply_voice(voice=bio, caption=reply[:1000])
-        else:
-            await update.message.reply_text(reply[:4000])
+            logger.error("Photo prompt error: %s", exc)
+            await update.message.reply_text("Photo read karne mein dikkat aayi, ek baar phir bhejein.")
 
 
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -990,7 +913,7 @@ def main():
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(CallbackQueryHandler(button_callback))
-    app.add_handler(MessageHandler(filters.VOICE, voice_handler))
+    app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
     app.run_polling(drop_pending_updates=True)
