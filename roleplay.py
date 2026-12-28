@@ -99,10 +99,7 @@ TONE_GUIDES: dict[str, str] = {
     "romantic": "Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.",
     "care": "Check in gently,past love story and past life share, reassure them, and sound protective and grounding.",
     "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
-    "bold": (
-        "Be open-minded, unapologetically confident, and smoothly suggestive with "
-        "charisma and tension—still keeping it PG-13 and non-explicit."
-    ),
+    "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
 }
 
 TONE_OFFSETS: dict[str, int] = {
