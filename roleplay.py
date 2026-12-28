@@ -96,7 +96,7 @@ CHARACTER_ALIASES: dict[str, str] = {
 
 TONE_GUIDES: dict[str, str] = {
     "deep": "Speak thoughtfully with emotional depth and calm sincerity.",
-    "romantic": "Keep the tone tender, affectionate, and PG/PG-13.",
+    "romantic": "Keep the tone tender,romantic open-minded, affectionate, and PG/PG-13.",
     "care": "Focus on checking in, comforting, and being supportive.",
     "flirty": "Use light, playful teasing while staying respectful and non-explicit.",
     "bold": "Sound confident, direct, and expressive without crossing into explicit content.",
