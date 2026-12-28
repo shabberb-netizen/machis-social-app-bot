@@ -166,6 +166,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Thoda slow lo... pehle apna mood aur vibe batao.",
         "{name}: Raat abhi baaki hai... kis kahani se shuruat karni hai?",
         "{name}: Seedhi nazron se baat karte hain — aaj kya dil mein hai?",
+        "{name}: sexy words, open-minded, intimate, boobs size, vagina, speaking natural direct words?".
     ],
 }
 
