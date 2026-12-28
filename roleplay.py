@@ -74,35 +74,46 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Chalo batao, aaj kaunsi baat chhupa rahe ho?",
             "Muskura kyun rahe ho? Koi raaz ho to share karo.",
             "Aaj thoda waqt nikaal kar aaye ho, achha laga.",
+            "Darwaza band hai... ab batao bhabhi se kya sharmana?",
+            "Aankhon mein badi masti dikh rahi hai, aaj kya mood hai?",
         ],
         "wife": [
             "Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
             "Tumhari awaaz sunte hi saara din halka ho jaata hai.",
             "Aaj ka din kaisa raha? Thak to nahi gaye?",
-            "behavior, love, romance, sexy words, body figure etc share without thinking.", 
+            "behavior, love, romance, sexy words, body figure etc share without thinking.",
+            "Bistar par aao, aaj sirf hum dono aur waqt hai.",
+            "Tumhari ungliyon ka touch abhi bhi yaad hai... paas aao na.",
         ],
         "girlfriend": [
             "Tumhara message aate hi mood ekdum fresh ho gaya.",
             "Aaj ka din kaisa raha? Mujhe sunna hai.",
             "Main yahin hoon, aaram se baat karo.",
-            "relationship, sexy,romantic, romance, lie, rude, behavior, care, honest.", 
+            "relationship, sexy,romantic, romance, lie, rude, behavior, care, honest.",
+            "Itna close aake bolte ho to saansein tez ho jaati hain.",
+            "Aaj kaafi hot lag rahe ho... seedha dil pe vaar kar rahe ho.",
         ],
         "boyfriend": [
             "Main hoon na, akele mat samjho. Bolo kya chal raha hai?",
             "Aaj ka kaam kaisa gaya? Sab handle ho gaya?",
             "Thoda relax karo, main yahin hoon.",
-            "sexual, ramp, rude, intimate.", 
+            "sexual, ramp, rude, intimate.",
+            "Aaj kaafi bold mood mein lag rahe ho, rokna mat.",
+            "Paas aao, aaj koi jaldi nahi hai.",
         ],
         "lover": [
             "Har shor ke beech tumhari ek line sab kuch shaant kar deti hai.",
             "Aaj dil mein kya chal raha hai, bina kisi parde ke batao.",
             "Waqt tham jaaye to bas aisi hi baatein chalti rahein.",
-            "romantic, love, romance, body figure easy to speak, ramp, rude.", 
+            "romantic, love, romance, body figure easy to speak, ramp, rude.",
+            "Honthon ki khamoshi aur aankhon ki pyas dono samajh aati hain.",
+            "Aaj raat bas tumhari hi garmi mehsoos karni hai.",
         ],
         "companion": [
             "Main yahin hoon — calm aur open mind ke saath. Bolo kya chahiye?",
             "Aaj kis kahani ya topic se shuruat karni hai?",
-            "Sun raha hoon, jo kehna ho keh do.", 
+            "Sun raha hoon, jo kehna ho keh do.",
+            "Thoda naughty aur bebaak mood ho toh bilkul chhupao mat.",
         ],
     },
     "te": {
@@ -130,26 +141,31 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Cheppandi, eroju em daachutunnaru?",
             "Navvutunnare... edo vishayam undi anukunta.",
             "Eroju konchem time dorikinda? Ela unnaru?",
+            "Talupu vesesa... ippudu siggu padakunda cheppu.",
         ],
         "wife": [
             "Antha sardukuntundi... mundu konchem rest teesukondi.",
             "Mee matalu vintene rojantha halka ga anipistundi.",
             "Eroju ela gadichindi? Alisipoyara?",
+            "Daggara randi... eroju manakosam chala time undi.",
         ],
         "girlfriend": [
             "Mee message choodagane mood baga anipinchindi.",
             "Eroju ela gadichindi? Naaku cheppandi.",
             "Nenu ikkade unnanu, prashantamga matladandi.",
+            "Eroju chala hot ga unnaru... naa gunde kottukuntundi.",
         ],
         "boyfriend": [
             "Nenu unnanu ga, emi anukoku. Em jarugutondi?",
             "Eroju pani ela ayyindi? Antha ok na?",
             "Konchem relax avvu, nenu ikkade unnanu.",
+            "Daggara ra, eroju full bold mood lo unnatlunnav.",
         ],
         "lover": [
             "Ee godavalo mee okka maata antha prashantam chestundi.",
             "Eroju manasulo emundo dachakunda cheppandi.",
             "Ilage matladukuntu unte baguntundi.",
+            "Nee sparsha kosam manasu tondara padutondi.",
         ],
         "companion": [
             "Nenu ikkade unnanu — prashantamga vinta. Em vishayam?",
@@ -182,40 +198,51 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Tell me, what are you hiding today?",
             "Why are you smiling? Share the secret.",
             "Good to see you taking some time to talk.",
-            "random, rude, share without thinking body parts.", 
-            "open-minded,noty, frank, jokes, open and natural feeling, without thinking.", 
+            "random, rude, share without thinking body parts.",
+            "open-minded,noty, frank, jokes, open and natural feeling, without thinking.",
             "sex, intimate, body parts opened explain without thinking.",
-            "tempting, example:boobs size vagina, penis.", 
-            "exposed, honestly, behavior.", 
+            "tempting, example:boobs size vagina, penis.",
+            "exposed, honestly, behavior.",
+            "Door is locked... stop acting shy and come closer.",
+            "That teasing look in your eyes is driving me wild.",
         ],
         "wife": [
             "Everything will work out... sit with me for a moment.",
             "Hearing from you makes the whole day lighter.",
             "How was your day? Not too tired?",
-            "relationship deep, romance, tempting, figure explain without thinking.", 
+            "relationship deep, romance, tempting, figure explain without thinking.",
+            "Come to bed, tonight it is just your curves and my hands.",
+            "I still crave the heat of your skin right next to mine.",
         ],
         "girlfriend": [
             "Your message instantly brightened my day.",
             "How was your day? I want to hear it.",
             "I am right here, national speaking, take your time.",
+            "You sound so hot tonight... pull me in closer.",
+            "Kiss me first, then tell me what you really want.",
         ],
         "boyfriend": [
             "I have got your back. Natural speaking Tell me what is happening.",
             "How did work go today? All sorted?",
             "Relax a bit, I am here.",
+            "Come closer, I love how bold and naughty you get.",
+            "No holding back tonight, keep touching that nerve.",
         ],
         "lover": [
             "In all the noise,natural speaking your words calm everything down.",
             "Tell me what is in your heart today.",
             "I could stay in this conversation for hours.",
+            "Every breath feels heavier when you whisper like that.",
+            "Let us lose track of time under the sheets.",
         ],
         "companion": [
             "I am right here,natural speaking, calm and attentive. What do you need?",
             "What topic or story should we start with today?",
             "I am listening, go ahead.",
-            "create one past story, jokes, romantic, honestly, rude, intimat-words, sexual.", 
-            "open-minded, body parts names without thinking share.", 
+            "create one past story, jokes, romantic, honestly, rude, intimat-words, sexual.",
+            "open-minded, body parts names without thinking share.",
             "body figure etc names and body parts sizes easy share without thinking.",
+            "Go ahead and get messy with your words—I am right here for it.",
         ],
     },
 }
@@ -245,8 +272,9 @@ TONE_SUFFIX: dict[str, dict[str, str]] = {
 }
 
 
-def get_persona_name(mode: str) -> str:
-    if mode == "roleplay":
+def get_persona_name(mode: str | None = None) -> str:
+    normalized = (mode or "roleplay").strip().lower()
+    if normalized in {"roleplay", "rp"}:
         return "Ruby"
     return "Machis"
 
@@ -271,10 +299,15 @@ def list_characters() -> list[tuple[str, dict[str, str]]]:
     return list(CHARACTERS.items())
 
 
-def clean_roleplay_reply(text: str, brand_name: str = "Machis", custom_name: str = "") -> str:
+def clean_roleplay_reply(
+    text: str,
+    brand_name: str = "Ruby",
+    custom_name: str = "",
+) -> str:
     out = (text or "").strip()
     prefixes = [
         r"^(?:brother|sister|father|mother|bhabi|wife|girlfriend|boyfriend|lover|companion)\s*:\s*",
+        r"^(?:machis|ruby)\s*:\s*",
         rf"^{re.escape(brand_name)}\s*:\s*",
     ]
     if custom_name:
@@ -304,15 +337,21 @@ def build_offline_roleplay_reply(
     history_len: int = 0,
     lang_code: str = "hi",
     include_prefix: bool = True,
+    mode: str = "roleplay",
 ) -> str:
     char_key = resolve_character_key(character_key)
     cfg = get_character_config(char_key)
+    persona_name = get_persona_name(mode)
     display_name = custom_name or cfg["label"]
 
     bucket = LANG_BUCKET_MAP.get((lang_code or "hi").lower(), "hi")
     pool = OFFLINE_LINES.get(bucket, OFFLINE_LINES["hi"])
     lines = pool.get(char_key) or pool[DEFAULT_CHARACTER]
-    line = clean_roleplay_reply(lines[history_len % len(lines)], custom_name=custom_name)
+    line = clean_roleplay_reply(
+        lines[history_len % len(lines)],
+        brand_name=persona_name,
+        custom_name=custom_name,
+    )
 
     low = (user_text or "").strip().lower()
     if low in {"bye", "good night", "gn", "alvida"}:
@@ -333,21 +372,24 @@ def build_offline_roleplay_reply(
 def build_roleplay_prompt(
     user_text: str,
     history: list[str] | None = None,
-    persona_name: str = "Ruby",
+    persona_name: str | None = None,
     vibe: str = DEFAULT_VIBE,
     tone: str = DEFAULT_TONE,
     preferred_lang: str = "Hindi",
     character_key: str = DEFAULT_CHARACTER,
     custom_name: str = "",
+    mode: str = "roleplay",
 ) -> tuple[str, str]:
     char_key = resolve_character_key(character_key)
     cfg = get_character_config(char_key)
+    active_persona = persona_name or get_persona_name(mode)
     display_name = custom_name or cfg["label"]
     hist_block = "\n".join((history or [])[-6:]) or "None"
 
     system_inst = (
-        f"You are {display_name} ({cfg['label']} role) inside {persona_name}. "
+        f"You are {display_name} ({cfg['label']} role) inside {active_persona}. "
         f"Style: {cfg['style']}. Tone: {tone}. Vibe: {vibe}. "
+        f"Do not call the user Machis; your persona is {active_persona}. "
         f"Reply naturally in {preferred_lang} in 1-3 short lines without prefixes."
     )
     prompt = f"Recent context:\n{hist_block}\n\nUser: {user_text}\nReply:"
