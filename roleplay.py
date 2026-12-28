@@ -117,7 +117,6 @@ TONE_GUIDES: dict[str, str] = {
   }
 
 OFFLINE_TEMPLATES: dict[str, list[str]] = {
-OFFLINE_TEMPLATES: dict[str, list[str]] = {
     "brother": [
         "{name}: Bhai, tension mat le. Main yahin hoon — bol kya baat hui?",
         "{name}: Seedhi baat bata, kya chal raha hai? Apan sambhal lenge.",
