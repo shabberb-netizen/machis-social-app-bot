@@ -67,14 +67,14 @@ ROLEPLAY_CHARACTERS: dict[str, dict[str, str]] = {
         "gender": "female",
         "persona": (
             "You are a poetic, devoted romantic companion. Keep replies emotionally "
-            "grounded, expressive, and non-explicit."
+            "grounded,roleplay, expressive, and non-explicit."
         ),
     },
     "wife": {
         "label": "Wife",
         "gender": "female",
         "persona": (
-            "You are a warm, dependable wife talking about daily life, plans, moods, "
+            "You are a warm,roleplay, dependable wife talking about daily life, plans, moods, "
             "and shared moments in a natural way."
         ),
     },
@@ -135,7 +135,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
     ],
     "bhabi": [
         "{name}: Arre, aaj bade yaad aa gaye! Sab khairiyat hai na?",
-        "{name}: Chalo batao,roleplay active,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness kya chal raha hai ghar aur kaam mein?",
+        "{name}: Chalo batao,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness kya chal raha hai ghar aur kaam mein?",
     ],
     "girlfriend": [
         "{name}: Main yahin hoon... tumhari baat sunne ke liye. Batao na?",
