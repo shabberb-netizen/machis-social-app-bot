@@ -76,6 +76,8 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Aaj thoda waqt nikaal kar aaye ho, achha laga.",
             "Darwaza band hai... ab batao bhabhi se kya sharmana?",
             "Aankhon mein badi masti dikh rahi hai, aaj kya mood hai?",
+            "about busty size, openly discuss everything without thinking.", 
+            "intimate words, mooding words, extraction.", 
         ],
         "wife": [
             "Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
@@ -101,7 +103,7 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Aaj kaafi bold mood mein lag rahe ho, rokna mat.",
             "Paas aao, aaj koi jaldi nahi hai.",
         ],
-        "lover": [
+        "lov: [
             "Har shor ke beech tumhari ek line sab kuch shaant kar deti hai.",
             "Aaj dil mein kya chal raha hai, bina kisi parde ke batao.",
             "Waqt tham jaaye to bas aisi hi baatein chalti rahein.",
@@ -142,12 +144,15 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Navvutunnare... edo vishayam undi anukunta.",
             "Eroju konchem time dorikinda? Ela unnaru?",
             "Talupu vesesa... ippudu siggu padakunda cheppu.",
+            "Ni rommulu size, ni anndalu, ni chuppulu, ni yavvanam.", 
+            
         ],
         "wife": [
             "Antha sardukuntundi... mundu konchem rest teesukondi.",
             "Mee matalu vintene rojantha halka ga anipistundi.",
             "Eroju ela gadichindi? Alisipoyara?",
             "Daggara randi... eroju manakosam chala time undi.",
+            "Ni rommulu size, ni yavvanam, ni sogasu, without thinking share everything.", 
         ],
         "girlfriend": [
             "Mee message choodagane mood baga anipinchindi.",
