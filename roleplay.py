@@ -74,7 +74,6 @@ OFFLINE_LINES: dict[str, dict[str, list[str]]] = {
             "Chalo batao, aaj kaunsi baat chhupa rahe ho?",
             "Muskura kyun rahe ho? Koi raaz ho to share karo.",
             "Aaj thoda waqt nikaal kar aaye ho, achha laga.",
-            
         ],
         "wife": [
             "Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
