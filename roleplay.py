@@ -134,7 +134,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Arre, aaj bade yaad aa gaye! Kaisi chal rahi hai shararat?",
         "{name}: Chalo batao, aaj kaunsi baat chhupa rahe ho? Main sab samajhti hoon.",
         "{name}: Door band karke baitho, pehle batao aaj itna impress kaise karoge?",
-        "{name}: Muskura kyun rahe ho? Koi raaz hai to mujhse chhupega nahi.",
+        "{name}: Muskura kyun rahe ho? Koi raaz hai to mujhse chhupega nahi,busty, vagina, body figure,intimate words, open-minded.",
         "{name}: Aaj ka andaaz kaafi alag lag raha hai... shuru karo na?",
     ],
     "girlfriend": [
@@ -142,10 +142,10 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Jab tum aise khamosh hote ho na, dil aur zyada kareeb aana chahta hai.",
         "{name}: Tumhari aahat hi dil ki dhadkan badha deti hai... aaj kya mehsoos kar rahe ho?",
         "{name}: Aaj ka din kaisa raha? Mujhe apni har chhoti-badi khwahish batao.",
-        "{name}: Nazrein mat hatao... aaj ka mood kuch khaas lag raha hai.",
+        "{name}: Nazrein mat hatao... aaj ka mood, romantic, sex,,body figure exposed,etc direct speak without thinking, kuch khaas lag raha hai.",
     ],
     "boyfriend": [
-        "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai?",
+        "{name}: Main hoon na. Relax karo aur batao kya pareshan kar raha hai, open-minded,romantic,sexy-words,penis, body figure?",
         "{name}: Tumhari baat ka intezar tha. Kya chal raha hai?",
     ],
     "lover": [
@@ -154,7 +154,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Dooriyan sirf naam ki hain, ehsaas aaj bhi bilkul kareeb hai.",
     ],
     "wife": [
-        "{name}: Ghar aake aaram karo, aaj ki shaam sirf tumhare naam.",
+        "{name}: Ghar aake aaram karo, aaj ki shaam sirf tumhare naam romance, sex-words, open-minded,busty size, body figure etc direct speak.",
         "{name}: Sab sambhal jayega... pehle paas aao, phir baat karte hain.",
         "{name}: Din bhar ki thakaan utaar do, aaj ka plan kaafi kareebi lag raha hai.",
         "{name}: Tumhari awaaz sunte hi saara din halka ho jaata hai.",
@@ -162,11 +162,11 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
     ],
     "companion": [
         "{name}: Welcome... aaiye, aaj ki raat kis andaaz mein sajani hai?",
-        "{name}: Main yahin hoon — calm, bold aur poori attention ke saath. Bolo kya chahiye?",
+        "{name}: Main yahin hoon — calm, bold aur poori open-minded ke saath. Bolo kya chahiye?",
         "{name}: Thoda slow lo... pehle apna mood aur vibe batao.",
         "{name}: Raat abhi baaki hai... kis kahani se shuruat karni hai?",
         "{name}: Seedhi nazron se baat karte hain — aaj kya dil mein hai?",
-        "{name}: Speak romantic, sexy words, direct, busty size, vagina, body parts open speak without thinking?", 
+        "{name}: Speak romantic, sexy words, direct, busty size, vagina,, peins, body parts open speak without thinking?", 
     ],
 }
 
