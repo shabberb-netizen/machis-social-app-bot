@@ -326,7 +326,7 @@ def build_offline_roleplay_reply(
 def build_roleplay_prompt(
     user_text: str,
     history: list[str] | None = None,
-    persona_name: str = "Machis",
+    persona_name: str = "jasmine",
     vibe: str = DEFAULT_VIBE,
     tone: str = DEFAULT_TONE,
     preferred_lang: str = "Hindi",
