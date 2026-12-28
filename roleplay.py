@@ -138,7 +138,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
         "{name}: Chalo batao,roleplay active,Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness kya chal raha hai ghar aur kaam mein?",
     ],
     "girlfriend": [
-        "{name}: Main yahin hoon... tumhari baat sunne ke liye. roleplay, Batao na?",
+        "{name}: Main yahin hoon... tumhari baat sunne ke liye. Batao na?",
         "{name}: Aaj ka din kaisa raha? Mujhe bhi thoda share karo.Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness?"
     ],
     "boyfriend": [
