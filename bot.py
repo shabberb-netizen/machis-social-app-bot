@@ -233,8 +233,7 @@ def clear_user_notes(uid: int) -> None:
         logger.warning("Failed to clear user notes: %s", exc)
 
 
-# --- User State ---
-USER_MODE: dict[int, str] = {}       # chat | roleplay | prompt
+USER_MODE: dict[int, str] = {}
 USER_VIBE: dict[int, str] = {}
 USER_TONE: dict[int, str] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
@@ -306,6 +305,34 @@ def clean_text(text: str) -> str:
     text = text.replace("**", "").replace("__", "")
     text = re.sub(r"\n{3,}", "\n\n", text)
     return sanitize_brand_text(text).strip()
+
+
+def build_offline_chat_reply(uid: int, text: str) -> str:
+    lower = (text or "").strip().lower()
+    notes = get_user_notes(uid)
+    if lower in {"hi", "hello", "hey", "hii", "namaste"}:
+        return f"{BRAND_NAME} offline mode mein ready hai. Aap /roleplay, /prompt, ya /notes use kar sakte hain."
+    if "note" in lower or "yaad" in lower:
+        if notes:
+            return "Saved notes: " + " | ".join(notes[-5:])
+        return "Abhi koi note save nahi hai. /remember <fact> se save karein."
+    return f"{BRAND_NAME} (Offline): Maine aapka message '{text[:120]}' note kar liya."
+
+
+def _build_offline_photography_prompt(subject_text: str, matched_keys: list[str]) -> str:
+    base = (subject_text or "").strip()
+    hints = ", ".join(matched_keys).strip() if matched_keys else ""
+    parts = [base]
+    if hints and hints.lower() not in base.lower():
+        parts.append(f"preset details: {hints}")
+    parts.extend([
+        "candid natural framing",
+        "soft directional lighting",
+        "85mm lens look",
+        "clean background",
+        "high detail",
+    ])
+    return ", ".join(p for p in parts if p)
 
 
 def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
@@ -390,7 +417,7 @@ async def _run_with_action(update: Update, action: ChatAction, coro):
 
 def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str:
     if client is None:
-        return "GEMINI_API_KEY missing hai Railway Variables mein."
+        return "OFFLINE_MODE"
     try:
         resp = client.models.generate_content(
             model=TEXT_MODEL,
@@ -442,7 +469,7 @@ async def _send_chat_reply(update: Update, uid: int, text: str):
     if not update.message:
         return
     if client is None:
-        await update.message.reply_text("Offline mode: GEMINI_API_KEY set nahi hai. Roleplay chal raha hai.")
+        await update.message.reply_text(build_offline_chat_reply(uid, text)[:4000])
         return
     lang_code = get_user_lang(uid)
     sys_inst = build_gemini_system_instruction("chat", lang_code)
@@ -464,7 +491,7 @@ async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
     logger.info("PROMPT_DEBUG uid=%s keys=%s mixed_len=%s", uid, matched_keys, len(mixed_input))
 
     if client is None:
-        final_prompt = mixed_input
+        final_prompt = _build_offline_photography_prompt(mixed_input, matched_keys)
     else:
         sys_inst = (
             "You are an image prompt builder. Combine the user's text and preset hints "
@@ -516,6 +543,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
                 custom_name=custom_name,
                 tone=tone,
                 history_len=len(hist),
+                lang_code=lang_code,
             )
         else:
             prompt, system_inst = build_roleplay_prompt(
@@ -531,13 +559,14 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
             system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
 
             raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
-            if "GEMINI_API_KEY missing" in raw or "Connection mein thodi dikkat" in raw:
+            if raw == "OFFLINE_MODE" or "Connection mein thodi dikkat" in raw:
                 reply = build_offline_roleplay_reply(
                     user_text=text,
                     character_key=char_key,
                     custom_name=custom_name,
                     tone=tone,
                     history_len=len(hist),
+                    lang_code=lang_code,
                 )
             else:
                 reply = sanitize_brand_text(
@@ -556,6 +585,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
                             custom_name=custom_name,
                             tone=tone,
                             history_len=len(hist),
+                            lang_code=lang_code,
                         )
                         if looks_robotic(cleaned_retry)
                         else cleaned_retry
@@ -568,7 +598,6 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         await update.message.reply_text(reply[:4000])
 
 
-# --- Commands ---
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
@@ -580,19 +609,18 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
+        f"{BRAND_NAME} offline-first ready hai.\n"
         "/options - Mode, Character & Language buttons\n"
         "/character <role> [name] - Select roleplay character\n"
         "/name <custom_name> - Set custom character name\n"
         "/remember <fact> - Save a personal detail\n"
         "/notes - View saved details\n"
-        "/chat <msg> - Normal chat\n"
-        "/roleplay <msg> - Text roleplay (offline fallback enabled)\n"
-        "/prompt <text> - Text prompt expansion (photo upload bhi supported)\n"
+        "/chat <msg> - Chat (offline fallback)\n"
+        "/roleplay <msg> - Roleplay (offline templates)\n"
+        "/prompt <text> - Text prompt builder\n"
         "/lang - Language menu\n"
         "/vibe <deep|romantic|care|flirty|bold>\n"
         "/reloadcodes - Reload presets\n"
-        "/img <prompt> - Image\n"
         "/stats - Known users count\n"
         "/repair on|off - Maintenance mode\n"
         "/reset - Reset memory",
@@ -738,12 +766,12 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data = query.data
 
     if data == "genimg:last":
+        if client is None:
+            await query.message.reply_text("Offline mode mein image generation available nahi hai.")
+            return
         final_prompt = LAST_IMAGE_PROMPT.get(uid, "")
         if not final_prompt:
             await query.message.reply_text("Pehle ek photo bhejein taaki prompt ban sake.")
-            return
-        if client is None:
-            await query.message.reply_text("Image generation ke liye GEMINI_API_KEY zaroori hai.")
             return
         img_bytes = await asyncio.to_thread(_generate_image_bytes, final_prompt)
         if img_bytes:
@@ -751,7 +779,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             bio.name = "output.jpg"
             await query.message.reply_photo(photo=bio, caption=final_prompt[:1000])
         else:
-            await query.message.reply_text("Image generate nahi ho saki (API/model access check karein).")
+            await query.message.reply_text("Image generate nahi ho saki.")
         return
 
     if data.startswith("mode:"):
@@ -804,7 +832,6 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_bot_updating():
         await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
-
     uid = update.effective_user.id
     track_user(uid)
     USER_MODE[uid] = "prompt"
@@ -813,7 +840,6 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not raw:
         await update.message.reply_text("Prompt mode ON. Example: /prompt net saree golden hour")
         return
-
     await _send_prompt_builder_reply(update, uid, raw)
 
 
@@ -887,7 +913,7 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Example: /img net saree golden hour")
         return
     if client is None:
-        await update.message.reply_text("Image generation ke liye GEMINI_API_KEY zaroori hai.")
+        await update.message.reply_text("Offline mode mein image generation available nahi hai.")
         return
 
     final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
@@ -924,9 +950,6 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_bot_updating():
         await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
         return
-    if client is None:
-        await update.message.reply_text("Photo-to-prompt ke liye GEMINI_API_KEY zaroori hai.")
-        return
 
     uid = update.effective_user.id
     track_user(uid)
@@ -937,6 +960,17 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     hint = " ".join((update.message.caption or "").strip().split())
     mixed_base, matched_keys = prompt_engine.build_text_prompt(hint) if hint else ("", [])
     await log_activity(context, update, "PHOTO_PROMPT", hint)
+
+    if client is None:
+        base_subject = mixed_base or hint or "uploaded photo subject"
+        offline_prompt = _build_offline_photography_prompt(base_subject, matched_keys)
+        LAST_IMAGE_PROMPT[uid] = offline_prompt[:1000]
+        prefix = f"Matched: {', '.join(matched_keys)}\n" if matched_keys else ""
+        await update.message.reply_text(
+            f"{prefix}Offline Prompt (caption/presets based):\n{offline_prompt[:3800]}\n\n"
+            "Note: Actual photo ke andar kya hai yeh offline bina API/model ke detect nahi ho sakta."
+        )
+        return
 
     async with USER_LOCKS[uid]:
         tg_file = await photo.get_file()
