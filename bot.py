@@ -43,6 +43,7 @@ MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
 LANG_STATE_FILE = DATA_DIR / "user_languages.json"
 USERS_FILE = DATA_DIR / "known_users.json"
 ROLEPLAY_STATE_FILE = DATA_DIR / "roleplay_profiles.json"
+NOTES_STATE_FILE = DATA_DIR / "user_notes.json"
 CODES_FILE = BASE_DIR / "prompt_codes.json"
 FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
@@ -183,6 +184,53 @@ def save_roleplay_profile(
     except Exception as exc:
         logger.warning("Failed to save roleplay profile: %s", exc)
     return current
+
+
+def _load_user_notes() -> dict[str, list[str]]:
+    if not NOTES_STATE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(NOTES_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def add_user_note(uid: int, note: str, limit: int = 10) -> list[str]:
+    cleaned = " ".join((note or "").strip().split())
+    if not cleaned:
+        return get_user_notes(uid)
+    all_notes = _load_user_notes()
+    items = all_notes.get(str(uid), [])
+    if not isinstance(items, list):
+        items = []
+    items.append(cleaned[:200])
+    all_notes[str(uid)] = items[-limit:]
+    try:
+        NOTES_STATE_FILE.write_text(
+            json.dumps(all_notes, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        logger.warning("Failed to save user note: %s", exc)
+    return all_notes[str(uid)]
+
+
+def get_user_notes(uid: int) -> list[str]:
+    items = _load_user_notes().get(str(uid), [])
+    return [str(x) for x in items if str(x).strip()] if isinstance(items, list) else []
+
+
+def clear_user_notes(uid: int) -> None:
+    all_notes = _load_user_notes()
+    all_notes.pop(str(uid), None)
+    try:
+        NOTES_STATE_FILE.write_text(
+            json.dumps(all_notes, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        logger.warning("Failed to clear user notes: %s", exc)
 
 
 # --- User State ---
@@ -455,6 +503,11 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         tone = USER_TONE.get(uid, "romantic")
         lang_code = get_user_lang(uid)
         hist = ROLEPLAY_HIST.get(uid, [])[-4:]
+        notes = get_user_notes(uid)
+
+        if notes:
+            notes_line = "User remembers: " + " | ".join(notes[-5:])
+            hist = [notes_line] + hist
 
         if client is None:
             reply = build_offline_roleplay_reply(
@@ -531,6 +584,8 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/options - Mode, Character & Language buttons\n"
         "/character <role> [name] - Select roleplay character\n"
         "/name <custom_name> - Set custom character name\n"
+        "/remember <fact> - Save a personal detail\n"
+        "/notes - View saved details\n"
         "/chat <msg> - Normal chat\n"
         "/roleplay <msg> - Text roleplay (offline fallback enabled)\n"
         "/prompt <text> - Text prompt expansion (photo upload bhi supported)\n"
@@ -605,6 +660,35 @@ async def name_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         f"Name set: {profile['name']} (Role: {profile['character']})"
     )
+
+
+async def remember_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    raw = " ".join(context.args or []).strip()
+    if not raw:
+        await update.message.reply_text("Use: /remember <fact>  (ya /remember clear)")
+        return
+    if raw.lower() in {"clear", "reset", "delete"}:
+        clear_user_notes(uid)
+        await update.message.reply_text("Saved notes clear kar diye.")
+        return
+    notes = add_user_note(uid, raw)
+    await update.message.reply_text(f"Yaad rakh liya ({len(notes)} notes saved).")
+
+
+async def notes_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    notes = get_user_notes(uid)
+    if not notes:
+        await update.message.reply_text("Abhi koi note saved nahi hai. Use: /remember <fact>")
+        return
+    lines = "\n".join(f"{i+1}. {n}" for i, n in enumerate(notes))
+    await update.message.reply_text(f"Saved memory:\n{lines}")
 
 
 async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -960,6 +1044,8 @@ def main():
     app.add_handler(CommandHandler("options", options_cmd))
     app.add_handler(CommandHandler("character", character_cmd))
     app.add_handler(CommandHandler("name", name_cmd))
+    app.add_handler(CommandHandler("remember", remember_cmd))
+    app.add_handler(CommandHandler("notes", notes_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
     app.add_handler(CommandHandler("prompt", prompt_cmd))
