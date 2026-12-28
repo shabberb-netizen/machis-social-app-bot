@@ -135,7 +135,7 @@ OFFLINE_TEMPLATES: dict[str, list[str]] = {
     ],
     "bhabi": [
         "{name}: Arre, aaj bade yaad aa gaye! Sab khairiyat hai na?",
-        "{name}: Chalo batao, kya chal raha hai ghar aur kaam mein?",
+        "{name}: Chalo batao,roleplay active, kya chal raha hai ghar aur kaam mein?",
     ],
     "girlfriend": [
         "{name}: Main yahin hoon... tumhari baat sunne ke liye. roleplay, Batao na?",
