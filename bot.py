@@ -16,37 +16,6 @@ from telegram import (
     LabeledPrice,
     Update,
 )
-async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
-    if not update.message:
-        return
-    cleaned = " ".join((raw_text or "").strip().split())
-    if not cleaned:
-        await update.message.reply_text("Example: /prompt net saree golden hour")
-        return
-    if not await _ensure_quota_or_invoice(update, uid):
-        return
-    try:
-        mixed_base, matched_keys = prompt_engine.build_text_prompt(cleaned)
-    except Exception as exc:
-        logger.warning("PromptEngine failed: %s", exc)
-        mixed_base, matched_keys = cleaned, []
-    mixed_input = mixed_base or cleaned
-    sys_inst = (
-        "You are an image prompt builder. Combine the user's text and preset hints "
-        "into one rich, clear photography/image generation prompt in plain English. "
-        "Do not add explanations, headings, or markdown."
-    )
-    user_payload = (
-        f"User input: {cleaned}\n"
-        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
-        f"Combined base: {mixed_input}"
-    )
-    final_prompt = await generate_gemini_reply(
-        sys_inst, user_payload, update=update, temperature=0.7
-    )
-    prefix = f"Matched: {', '.join(matched_keys)}\n" if matched_keys else ""
-    await update.message.reply_text(f"{prefix}Prompt: {final_prompt}"[:4000])
-
 from telegram.constants import ChatAction
 from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
@@ -349,7 +318,6 @@ async def check_and_consume_quota(uid: int, username: str | None = None) -> tupl
         day_pass_until = int(rec.get("day_pass_until") or 0)
         used = int(rec.get("count") or 0)
 
-        # Monthly unlimited pass active
         if paid_until > now:
             rec["count"] = used + 1
             _save_json_dict(USAGE_STATE_FILE, data)
@@ -363,7 +331,6 @@ async def check_and_consume_quota(uid: int, username: str | None = None) -> tupl
                 "paid_until": paid_until,
             }
 
-        # 1-Day pass (200/day limit)
         if day_pass_until > now:
             if used < DAY_PASS_LIMIT:
                 rec["count"] = used + 1
@@ -387,7 +354,6 @@ async def check_and_consume_quota(uid: int, username: str | None = None) -> tupl
                 "paid_until": day_pass_until,
             }
 
-        # Normal Free user (50/day limit)
         if used < FREE_DAILY_LIMIT:
             rec["count"] = used + 1
             _save_json_dict(USAGE_STATE_FILE, data)
@@ -759,7 +725,11 @@ async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
         return
     if not await _ensure_quota_or_invoice(update, uid):
         return
-    mixed_base, matched_keys = prompt_engine.build_text_prompt(cleaned)
+    try:
+        mixed_base, matched_keys = prompt_engine.build_text_prompt(cleaned)
+    except Exception as exc:
+        logger.warning("PromptEngine failed: %s", exc)
+        mixed_base, matched_keys = cleaned, []
     mixed_input = mixed_base or cleaned
     logger.info("PROMPT_DEBUG uid=%s keys=%s mixed_len=%s", uid, matched_keys, len(mixed_input))
     sys_inst = (
@@ -775,11 +745,8 @@ async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
     final_prompt = await generate_gemini_reply(
         sys_inst, user_payload, update=update, temperature=0.7
     )
-    if matched_keys:
-        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
-    else:
-        reply = f"Prompt: {final_prompt}"
-    await update.message.reply_text(reply[:4000])
+    prefix = f"Matched: {', '.join(matched_keys)}\n" if matched_keys else ""
+    await update.message.reply_text(f"{prefix}Prompt: {final_prompt}"[:4000])
 
 
 async def _send_roleplay_reply(update: Update, uid: int, text: str):
@@ -800,7 +767,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         prompt, system_inst = build_roleplay_prompt(
             user_text=text,
             history=hist,
-            persona_name=BRAND_NAME,
+            persona_name=display_name,
             vibe=vibe,
             tone=tone,
             preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
@@ -810,13 +777,13 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
         raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
         reply = sanitize_brand_text(
-            clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+            clean_roleplay_reply(raw, display_name, custom_name=custom_name)
         )
         if looks_robotic(reply) and "network slow" not in reply.lower():
             retry_prompt = f"Reply as {display_name} ({char_label}) in 1-2 short lines. User: {text}"
             retry_raw = await generate_gemini_reply(system_inst, retry_prompt, update=update, temperature=0.9)
             cleaned_retry = sanitize_brand_text(
-                clean_roleplay_reply(retry_raw, BRAND_NAME, custom_name=custom_name)
+                clean_roleplay_reply(retry_raw, display_name, custom_name=custom_name)
             )
             reply = (
                 f"Main {display_name} hoon... yahin hoon. Batao kya chal raha hai?"
@@ -1199,7 +1166,10 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if not await _ensure_quota_or_invoice(update, uid):
         return
-    final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
+    try:
+        final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
+    except Exception:
+        final_prompt = raw_prompt
     final_prompt = final_prompt or raw_prompt
     try:
         img_bytes = await _run_with_action(
@@ -1267,7 +1237,7 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _, rp_sys = build_roleplay_prompt(
             user_text="(voice message)",
             history=hist,
-            persona_name=BRAND_NAME,
+            persona_name=display_name,
             vibe=vibe,
             tone=tone,
             preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
@@ -1297,7 +1267,7 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             raw = clean_text(resp.text or "")
             reply = sanitize_brand_text(
-                clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+                clean_roleplay_reply(raw, display_name, custom_name=custom_name)
             )
             if not reply:
                 reply = f"Main {display_name} hoon... awaaz thodi halka aayi, phir se bolo?"
@@ -1339,7 +1309,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not photos:
         return
 
-    photo = photos[-1]  # highest resolution
+    photo = photos[-1]
     tg_file = await photo.get_file()
     buf = io.BytesIO()
     await tg_file.download_to_memory(out=buf)
@@ -1454,7 +1424,6 @@ def main():
     app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
     app.run_polling(drop_pending_updates=True)
-
 
 
 if __name__ == "__main__":
