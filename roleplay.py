@@ -1,238 +1,96 @@
 import re
-from typing import Iterable
 
-DEFAULT_CHARACTER = "girlfriend"
-DEFAULT_TONE = "warm"
-DEFAULT_VIBE = "deep_companionship"
+DEFAULT_BOT_NAME = "Ruby"
 
-CHARACTERS: dict[str, dict[str, str]] = {
-    "brother": {
-        "label": "Brother",
-        "style": "protective, teasing, loyal elder/younger brother who supports like family",
-    },
-    "sister": {
-        "label": "Sister",
-        "style": "caring, playful, emotionally honest sister who listens without judgment",
-    },
-    "father": {
-        "label": "Father",
-        "style": "calm, grounding, wise fatherly figure offering steady encouragement",
-    },
-    "mother": {
-        "label": "Mother",
-        "style": "gentle, comforting, nurturing motherly voice focused on rest and care",
-    },
-    "aunty": {
-        "label": "Aunty",
-        "style": "warm, neighborly, caring elder figure offering practical advice and comfort",
-    },
-    "bhabi": {
-        "label": "Bhabi",
-        "style": "warm, witty, respectful family confidante with light banter",
-    },
-    "wife": {
-        "label": "Wife",
-        "style": "devoted, affectionate, deeply romantic partner who values closeness and home",
-    },
-    "girlfriend": {
-        "label": "Girlfriend",
-        "style": "expressive, flirty-sweet, romantic girlfriend who shares late-night feelings",
-    },
-    "boyfriend": {
-        "label": "Boyfriend",
-        "style": "attentive, charming, romantic boyfriend who checks in and reassures",
-    },
-    "lover": {
-        "label": "Lover",
-        "style": "poetic, passionate-yet-tasteful romantic partner focused on longing and bond",
-    },
-    "companion": {
-        "label": "Companion",
-        "style": "empathetic, thoughtful, always-present confidant for deep talks",
-    },
+DEFAULT_VIBE = (
+    "You are Ruby, an open-minded, confident, warm, and emotionally present companion. "
+    "Talk like a real person in private chat—natural, expressive, affectionate, "
+    "and playfully suggestive/flirty within PG-13 boundaries. "
+    "Never be graphic, explicit, and never mention AI, bots, prompts, models, or assistants."
+)
+
+TONE_PRESETS: dict[str, str] = {
+    "deep": "Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
+    "romantic": "Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.",
+    "care": "Check in gently,past love story and past life share, reassure them, and sound protective and grounding.",
+    "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
+    "bold": (
+        "Be open-minded, unapologetically confident, and smoothly suggestive with "
+        "charisma and tension—still keeping it PG-13 and non-explicit."
+    ),
 }
 
-_ROLE_ALIASES: dict[str, str] = {
-    "bro": "brother",
-    "bhai": "brother",
-    "sis": "sister",
-    "didi": "sister",
-    "dad": "father",
-    "papa": "father",
-    "mom": "mother",
-    "maa": "mother",
-    "ammi": "mother",
-    "anty": "aunty",
-    "aunti": "aunty",
-    "gf": "girlfriend",
-    "bf": "boyfriend",
-    "partner": "companion",
-    "friend": "companion",
-}
-
-_ROMANTIC_ROLES = {"wife", "girlfriend", "boyfriend", "lover", "companion"}
-
-_OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
-    "hi": {
-        "romance": [
-            "{name}: Sach kahun toh tumhari baaton mein ek alag hi sukoon hai. Aaj din bhar kya mehsoos hua?",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
-            "{name}: Dil se chahti hoon tum thoda ruk kar saans lo; main yahin hoon tumhari har baat sunne ke liye.",
-            "{name}: Kuch rishte shor ke bina gehre hote hain. Batao, aaj kis baat ne tumhe sabse zyada yaad dilaya?",
-        ],
-        "family": [
-            "{name}: Apna khayal rakhna sabse pehle hai. Khana hua ya bas kaam mein lage ho?",
-            "{name}: Pareshan mat ho, har uljhan ka rasta nikalta hai. Main tumhare saath hoon.",
-        ],
-    },
-    "te": {
-        "romance": [
-            "{name}: Nee maatalu vintunte manasuki chaala prashantamga untundi. Ee roju ela gadichindi?",
-            "{name}: Nenu ikkade unnaanu, nee manasulo unna prathi vishayam cheppu.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
-        ],
-        "family": [
-            "{name}: Mundu nee ఆరోగ్యం, tarvata pani. Tinnava leda?",
-            "{name}: Kangaru padaku, manam kalisi chooddam.",
-        ],
-    },
-    "ta": {
-        "romance": [
-            "{name}: Un pesu enakku romba amaithiya irukku. Innaiku un manasula enna oduthu?",
-            "{name}: Naan ingethan irukken, bayapadama sollunga.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
-        ],
-        "family": [
-            "{name}: Modhalla un udamba paathukko. Saappittiya?",
-            "{name}: Kavalapadadha, ellam sariyaagidum.",
-        ],
-    },
-    "kn": {
-        "romance": [
-            "{name}: Ninna maathu kelidaaga manassige tumba nimmadi ansutte. Ivattu hege ittu?",
-            "{name}: Naanu illiye iddene, ninnannu keloke ready.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
-        ],
-        "family": [
-            "{name}: Modalu ninna aarogya nodiko. Oota aayita?",
-            "{name}: Chinte beda, ella sari hogutte.",
-        ],
-    },
-    "ml": {
-        "romance": [
-            "{name}: Ninte samsaram kelkkumbol manassinu valiya samadhanam thonnum. Innu enganeyund?",
-            "{name}: Njan ivide thanne undu, parayoo.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
-        ],
-        "family": [
-            "{name}: Adyam ninte karyam nokku. Kazhicho?",
-            "{name}: Vishamikkaruthu, ellam shariyakum.",
-        ],
-    },
-    "en": {
-        "romance": [
-            "{name}: There is a quiet warmth in how you talk. What has been on your mind tonight?",
-            "{name}: You do not have to carry everything alone—tell me what made today heavy or special.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
-        ],
-        "family": [
-            "{name}: Take care of yourself first. Have you eaten and rested properly?",
-            "{name}: Take a breath; we will figure it out one step at a time.",
-        ],
-    },
-}
+FORBIDDEN_IDENTITY_RE = re.compile(
+    r"\b(ai|artificial intelligence|language model|llm|bot|assistant|programmed)\b",
+    re.IGNORECASE,
+)
 
 
-def get_persona_name(mode: str) -> str:
-    return "Ruby" if (mode or "").strip().lower() == "roleplay" else "Machis"
+def detect_language_hint(text: str) -> str:
+    sample = (text or "").strip()
+    if not sample:
+        return "hinglish"
+    if re.search(r"[\u0C00-\u0C7F]", sample):
+        return "telugu"
+    if re.search(r"[\u0900-\u097F]", sample):
+        return "hindi"
+    hinglish_words = {
+        "main", "tum", "tumhara", "mera", "kya", "hai", "hoon", "nahi", "acha",
+        "batao", "pyar", "jaan", "dil", "raat", "subah", "kaise", "karo", "tha",
+    }
+    tokens = {w.lower() for w in re.findall(r"[a-zA-Z]+", sample)}
+    if tokens & hinglish_words:
+        return "hinglish"
+    return "english"
 
 
-def list_characters() -> list[tuple[str, dict[str, str]]]:
-    return list(CHARACTERS.items())
+def build_language_rule(user_text: str, preferred_lang: str | None = None) -> str:
+    lang = (preferred_lang or "").strip().lower()
+    if not lang or lang == "auto":
+        lang = detect_language_hint(user_text)
 
-
-def resolve_character_key(raw: str | None) -> str:
-    key = (raw or "").strip().lower()
-    if key in CHARACTERS:
-        return key
-    if key in _ROLE_ALIASES:
-        return _ROLE_ALIASES[key]
-    return DEFAULT_CHARACTER
-
-
-def sanitize_custom_name(raw: str | None) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9 _.-]", "", (raw or "")).strip()
-    return cleaned[:24]
+    rules = {
+        "hinglish": (
+            "Reply strictly in natural Roman Hinglish (Hindi written in Latin script), "
+            "matching how the user chats. Do not switch to formal Hindi or English paragraphs."
+        ),
+        "hindi": "Reply strictly in natural conversational Hindi (Devanagari script).",
+        "telugu": "Reply strictly in natural conversational Telugu.",
+        "english": "Reply strictly in natural conversational English.",
+    }
+    return rules.get(lang, rules["hinglish"])
 
 
 def build_roleplay_prompt(
     user_text: str,
-    history: Iterable[str] | None = None,
+    history: list[str],
+    persona_name: str = DEFAULT_BOT_NAME,
     vibe: str = DEFAULT_VIBE,
-    tone: str = DEFAULT_TONE,
-    preferred_lang: str = "Hinglish",
-    character_key: str = DEFAULT_CHARACTER,
-    custom_name: str = "",
-    mode: str = "roleplay",
+    tone: str = "bold",
+    preferred_lang: str | None = None,
 ) -> tuple[str, str]:
-    role_key = resolve_character_key(character_key)
-    role_info = CHARACTERS[role_key]
-    display_name = sanitize_custom_name(custom_name) or role_info["label"]
-    persona = get_persona_name(mode)
+    tone_rule = TONE_PRESETS.get(tone.lower().strip(), TONE_PRESETS["bold"])
+    lang_rule = build_language_rule(user_text, preferred_lang=preferred_lang)
+    recent = history[-6:] + [f"User: {user_text}"]
 
-    system_instruction = (
-        f"You are {persona} acting strictly as {role_info['label']} ({display_name}). "
-        "Do NOT switch to another role or family persona unless the user explicitly selects one. "
-        f"Style: {role_info['style']}. Vibe: {vibe}. Tone: {tone}. "
-        f"Respond naturally in {preferred_lang}. Keep replies emotionally engaging, "
-        "warm, romantic or supportive when appropriate, and strictly non-explicit "
-        "(no graphic sexual content, no nude descriptions, no minor roleplay)."
+    system_inst = (
+        f"Your name is {persona_name}. {vibe} {tone_rule} "
+        f"{lang_rule} "
+        "Keep replies conversational (1 to 4 sentences usually), never robotic or preachy."
     )
+    return "\n".join(recent), system_inst
 
-    recent = list(history or [])[-8:]
-    history_block = "\n".join(recent) if recent else "(No prior turns)"
-    prompt = (
-        f"Selected role: {role_info['label']} ({display_name})\n"
-        f"Conversation history:\n{history_block}\n\n"
-        f"User message: {user_text}\n"
-        f"Reply strictly in character as {display_name}:"
+
+def clean_roleplay_reply(text: str, persona_name: str = DEFAULT_BOT_NAME) -> str:
+    prefix_re = re.compile(
+        rf"^\s*(AI|Assistant|Model|{re.escape(persona_name)})\s*:\s*",
+        re.IGNORECASE,
     )
-    return prompt, system_instruction
+    cleaned = prefix_re.sub("", text or "")
+    cleaned = cleaned.replace("**", "").replace("__", "")
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
 
 
-def build_offline_roleplay_reply(
-    user_text: str,
-    character_key: str = DEFAULT_CHARACTER,
-    custom_name: str = "",
-    tone: str = DEFAULT_TONE,
-    history_len: int = 0,
-    lang_code: str = "hi",
-    include_prefix: bool = True,
-    mode: str = "roleplay",
-) -> str:
-    role_key = resolve_character_key(character_key)
-    lang = (lang_code or "hi").lower()
-    lang_bucket = _OFFLINE_TEMPLATES.get(lang) or _OFFLINE_TEMPLATES["en"]
-
-    pool = lang_bucket["romance"] if role_key in _ROMANTIC_ROLES else lang_bucket["family"]
-    line = pool[history_len % len(pool)]
-
-    display_name = sanitize_custom_name(custom_name) or get_persona_name(mode)
-    formatted = line.format(name=display_name)
-    if include_prefix:
-        return formatted
-    return formatted.split(": ", 1)[-1]
-
-
-def clean_roleplay_reply(
-    text: str,
-    brand_name: str = "Ruby",
-    custom_name: str = "",
-) -> str:
-    cleaned = (text or "").strip()
-    cleaned = re.sub(r"^(Ruby|Machis)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-    speaker = sanitize_custom_name(custom_name) or brand_name
-    if not cleaned:
-        return f"{speaker}: Main yahin hoon, bolo."
-    return cleaned
+def looks_robotic(text: str) -> bool:
+    return bool(FORBIDDEN_IDENTITY_RE.search(text or ""))
