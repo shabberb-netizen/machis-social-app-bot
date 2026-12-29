@@ -78,7 +78,7 @@ def _parse_owner_ids() -> set[int]:
 
 
 def _parse_owner_usernames() -> set[str]:
-    defaults = {"basha061987", "basha7002","Naru203400"}
+    defaults = {"basha061987", "basha7002", "Naru203400"}
     raw = os.getenv("OWNER_USERNAMES", "").strip()
     for part in raw.split(","):
         cleaned = part.strip().lstrip("@").lower()
