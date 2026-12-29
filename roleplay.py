@@ -75,6 +75,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Sach kahun toh tumhari baaton mein ek alag hi sukoon hai. Aaj din bhar kya mehsoos hua?",
             "{name}: Dil se chahti hoon tum thoda ruk kar saans lo; main yahin hoon tumhari har baat sunne ke liye.",
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
             "{name}: Kuch rishte shor ke bina gehre hote hain. Batao, aaj kis baat ne tumhe sabse zyada yaad dilaya?",
         ],
         "family": [
@@ -86,6 +87,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Nee maatalu vintunte manasuki chaala prashantamga untundi. Ee roju ela gadichindi?",
             "{name}: Nenu ikkade unnaanu, nee manasulo unna prathi vishayam cheppu.",
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
         ],
         "family": [
             "{name}: Mundu nee ఆరోగ్యం, tarvata pani. Tinnava leda?",
@@ -96,6 +98,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Un pesu enakku romba amaithiya irukku. Innaiku un manasula enna oduthu?",
             "{name}: Naan ingethan irukken, bayapadama sollunga.",
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
         ],
         "family": [
             "{name}: Modhalla un udamba paathukko. Saappittiya?",
@@ -106,6 +109,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Ninna maathu kelidaaga manassige tumba nimmadi ansutte. Ivattu hege ittu?",
             "{name}: Naanu illiye iddene, ninnannu keloke ready.",
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
         ],
         "family": [
             "{name}: Modalu ninna aarogya nodiko. Oota aayita?",
@@ -116,6 +120,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Ninte samsaram kelkkumbol manassinu valiya samadhanam thonnum. Innu enganeyund?",
             "{name}: Njan ivide thanne undu, parayoo.",
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
         ],
         "family": [
             "{name}: Adyam ninte karyam nokku. Kazhicho?",
@@ -126,6 +131,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: There is a quiet warmth in how you talk. What has been on your mind tonight?",
             "{name}: You do not have to carry everything alone—tell me what made today heavy or special.",
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
         ],
         "family": [
             "{name}: Take care of yourself first. Have you eaten and rested properly?",
