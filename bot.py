@@ -16,6 +16,37 @@ from telegram import (
     LabeledPrice,
     Update,
 )
+async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
+    if not update.message:
+        return
+    cleaned = " ".join((raw_text or "").strip().split())
+    if not cleaned:
+        await update.message.reply_text("Example: /prompt net saree golden hour")
+        return
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+    try:
+        mixed_base, matched_keys = prompt_engine.build_text_prompt(cleaned)
+    except Exception as exc:
+        logger.warning("PromptEngine failed: %s", exc)
+        mixed_base, matched_keys = cleaned, []
+    mixed_input = mixed_base or cleaned
+    sys_inst = (
+        "You are an image prompt builder. Combine the user's text and preset hints "
+        "into one rich, clear photography/image generation prompt in plain English. "
+        "Do not add explanations, headings, or markdown."
+    )
+    user_payload = (
+        f"User input: {cleaned}\n"
+        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
+        f"Combined base: {mixed_input}"
+    )
+    final_prompt = await generate_gemini_reply(
+        sys_inst, user_payload, update=update, temperature=0.7
+    )
+    prefix = f"Matched: {', '.join(matched_keys)}\n" if matched_keys else ""
+    await update.message.reply_text(f"{prefix}Prompt: {final_prompt}"[:4000])
+
 from telegram.constants import ChatAction
 from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
