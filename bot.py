@@ -418,4 +418,525 @@ def check_and_consume_quota(user) -> tuple[bool, int]:
     with db_lock:
         conn = sqlite3.connect(DB_PATH)
         try:
-            row = conn
+            row = conn.execute(
+                "SELECT count FROM daily_usage WHERE user_id = ? AND day_key = ?",
+                (user.id, day_key),
+            ).fetchone()
+            current = int(row[0]) if row else 0
+            if current >= FREE_DAILY_LIMIT:
+                return (False, 0)
+            new_count = current + 1
+            conn.execute(
+                """
+                INSERT INTO daily_usage (user_id, day_key, count)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, day_key)
+                DO UPDATE SET count = excluded.count
+                """,
+                (user.id, day_key, new_count),
+            )
+            conn.commit()
+            return (True, FREE_DAILY_LIMIT - new_count)
+        finally:
+            conn.close()
+
+
+# ---------------------------------------------------------------------------
+# UI Layout (Clean ReplyKeyboard)
+# ---------------------------------------------------------------------------
+def _tick(label: str, active: bool) -> str:
+    clean = label.replace("[✓] ", "")
+    return f"[✓] {clean}" if active else clean
+
+
+def build_menu_markup(prefs: dict[str, object]) -> types.ReplyKeyboardMarkup:
+    mode = str(prefs.get("mode", "roleplay"))
+    role_key = str(prefs.get("character", DEFAULT_CHARACTER))
+    lang_code = str(prefs.get("lang", "te"))
+    awaiting_prompt = bool(prefs.get("awaiting_prompt_photo", False))
+
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=3)
+    kb.row(
+        types.KeyboardButton(_tick("Chat", mode == "chat")),
+        types.KeyboardButton(_tick("Roleplay", mode == "roleplay")),
+        types.KeyboardButton(_tick("Prompt", awaiting_prompt)),
+    )
+
+    role_btns = [
+        types.KeyboardButton(_tick(label, role_key == key))
+        for key, label in ROLE_BUTTONS
+        if key != "companion"
+    ]
+    for i in range(0, len(role_btns), 3):
+        kb.row(*role_btns[i : i + 3])
+    kb.row(types.KeyboardButton(_tick("Companion", role_key == "companion")))
+
+    lang_btns = [
+        types.KeyboardButton(_tick(label, lang_code == code))
+        for code, label, _full in LANG_BUTTONS
+    ]
+    for i in range(0, len(lang_btns), 3):
+        kb.row(*lang_btns[i : i + 3])
+
+    return kb
+
+
+def format_status_header(prefs: dict[str, object]) -> str:
+    mode = str(prefs.get("mode", "roleplay"))
+    role_key = str(prefs.get("character", DEFAULT_CHARACTER))
+    custom_name = str(prefs.get("custom_name", "")).strip()
+    lang_code = str(prefs.get("lang", "te"))
+
+    role_display = custom_name or role_key.title()
+    lang_map = {code: full for code, _short, full in LANG_BUTTONS}
+    lang_label = lang_map.get(lang_code, "Telugu (తెలుగు)")
+    brand = get_persona_name(mode)
+
+    return (
+        f"{brand} | Mode: {mode} | Role: {role_key} ({role_display}) | "
+        f"Language: {lang_label}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Gemini AI (SDK + REST Fallback for Text & Image-to-Prompt)
+# ---------------------------------------------------------------------------
+def _gemini_rest_generate(parts: list[dict], system_instruction: str = "") -> str | None:
+    if not GEMINI_API_KEY:
+        return None
+    model = GEMINI_MODEL.removeprefix("models/")
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={GEMINI_API_KEY}"
+    )
+    payload: dict[str, object] = {
+        "contents": [{"role": "user", "parts": parts}],
+    }
+    if system_instruction:
+        payload["systemInstruction"] = {
+            "parts": [{"text": system_instruction}]
+        }
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return None
+        content = candidates[0].get("content") or {}
+        out_parts = content.get("parts") or []
+        texts = [p.get("text", "") for p in out_parts if isinstance(p, dict)]
+        joined = "".join(texts).strip()
+        return joined or None
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="ignore")[:300]
+        except Exception:
+            pass
+        print(f"[gemini-rest] HTTP {exc.code}: {body}", flush=True)
+        return None
+    except Exception as exc:
+        print(f"[gemini-rest] error: {exc}", flush=True)
+        return None
+
+
+def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | None:
+    if not GEMINI_API_KEY:
+        print("[gemini] GEMINI_API_KEY missing", flush=True)
+        return None
+
+    try:
+        from google import genai  # type: ignore
+        from google.genai import types as gtypes  # type: ignore
+
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        config = (
+            gtypes.GenerateContentConfig(system_instruction=system_instruction)
+            if system_instruction
+            else None
+        )
+        resp = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=config,
+        )
+        text = (getattr(resp, "text", None) or "").strip()
+        if text:
+            return text
+    except Exception as exc:
+        print(f"[gemini-sdk] text error: {exc}", flush=True)
+
+    return _gemini_rest_generate(
+        parts=[{"text": prompt}],
+        system_instruction=system_instruction,
+    )
+
+
+def generate_image_to_prompt(image_bytes: bytes, mime_type: str = "image/jpeg") -> str:
+    if not GEMINI_API_KEY:
+        return "GEMINI_API_KEY set nahi hai."
+
+    instruction = (
+        "Describe this image as a detailed AI image-generation prompt "
+        "(subject, pose, lighting, camera, colors, mood), then add a short Hinglish summary."
+    )
+
+    try:
+        from google import genai  # type: ignore
+        from google.genai import types as gtypes  # type: ignore
+
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        part = gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+        resp = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=[part, instruction],
+        )
+        text = (getattr(resp, "text", None) or "").strip()
+        if text:
+            return text
+    except Exception as exc:
+        print(f"[gemini-sdk] vision error: {exc}", flush=True)
+
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    rest_text = _gemini_rest_generate(
+        parts=[
+            {"inlineData": {"mimeType": mime_type, "data": b64}},
+            {"text": instruction},
+        ]
+    )
+    return rest_text or "Prompt generate nahi ho saka."
+
+
+# ---------------------------------------------------------------------------
+# Internal Group Link Moderation
+# ---------------------------------------------------------------------------
+def _is_allowed_url(url_or_text: str) -> bool:
+    if not ALLOWED_DOMAINS:
+        return False
+    low = url_or_text.lower()
+    return any(domain in low for domain in ALLOWED_DOMAINS)
+
+
+def has_unwanted_link(message) -> bool:
+    text = message.text or message.caption or ""
+    entities = (message.entities or []) + (message.caption_entities or [])
+
+    for entity in entities:
+        if entity.type == "url":
+            raw_url = text[entity.offset : entity.offset + entity.length]
+            if not _is_allowed_url(raw_url):
+                return True
+        elif entity.type == "text_link" and entity.url:
+            if not _is_allowed_url(entity.url):
+                return True
+
+    for match in LINK_REGEX.finditer(text):
+        if not _is_allowed_url(text[match.start() :]):
+            return True
+
+    for match in DOMAIN_REGEX.finditer(text):
+        candidate = match.group(0)
+        if "@" in text[max(0, match.start() - 1) : match.start() + 1]:
+            continue
+        if not _is_allowed_url(candidate):
+            return True
+
+    return False
+
+
+def is_group_admin(chat_id: int, user_id: int) -> bool:
+    if user_id in ADMIN_IDS:
+        return True
+    try:
+        member = bot.get_chat_member(chat_id, user_id)
+        return member.status in ("administrator", "creator")
+    except Exception:
+        return False
+
+
+def format_user_mention(user) -> str:
+    if getattr(user, "username", None):
+        return f"@{user.username}"
+    return (getattr(user, "first_name", None) or "User").strip()
+
+
+@bot.message_handler(
+    func=lambda m: m.chat.type in ("group", "supergroup") and has_unwanted_link(m),
+    content_types=["text", "photo", "video", "document", "animation", "audio", "voice"],
+)
+def handle_group_link_moderation(message):
+    user = message.from_user
+    if not user:
+        return
+
+    chat_id = message.chat.id
+    user_id = user.id
+    if is_group_admin(chat_id, user_id):
+        return
+
+    try:
+        bot.delete_message(chat_id, message.message_id)
+    except Exception as exc:
+        print(f"[moderation] delete failed in {chat_id}: {exc}", flush=True)
+
+    warnings = increment_warning_count(chat_id, user_id)
+    mention = format_user_mention(user)
+
+    if warnings < MAX_LINK_WARNINGS:
+        try:
+            bot.send_message(
+                chat_id,
+                f"{mention} Warning {warnings}/{MAX_LINK_WARNINGS}: links allowed nahi hain.",
+            )
+        except Exception as exc:
+            print(f"[moderation] warn failed in {chat_id}: {exc}", flush=True)
+    else:
+        try:
+            bot.ban_chat_member(chat_id, user_id)
+            reset_warning_count(chat_id, user_id)
+            bot.send_message(
+                chat_id,
+                f"{mention} ko {MAX_LINK_WARNINGS} warnings ke baad remove kar diya gaya.",
+            )
+        except Exception as exc:
+            print(f"[moderation] ban failed in {chat_id}: {exc}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Commands & Telegram Stars 28-Day Unlock
+# ---------------------------------------------------------------------------
+def _send_stars_invoice(chat_id: int, target_user_id: int) -> None:
+    prices = [types.LabeledPrice(label="28 Days Access", amount=STARS_PRICE)]
+    bot.send_invoice(
+        chat_id=chat_id,
+        title="28 Days Pass",
+        description=f"ID {target_user_id} ke liye {SUB_DAYS} days unlock ({STARS_PRICE} Stars).",
+        invoice_payload=f"sub28:{target_user_id}",
+        provider_token="",
+        currency="XTR",
+        prices=prices,
+    )
+
+
+@bot.message_handler(commands=["start", "menu", "help"])
+def handle_start(message):
+    prefs = get_prefs(message.chat.id, message.from_user.id)
+    bot.send_message(
+        message.chat.id,
+        format_status_header(prefs),
+        reply_markup=build_menu_markup(prefs),
+    )
+
+
+@bot.message_handler(commands=["roleplay", "rp"])
+def handle_roleplay_cmd(message):
+    parts = (message.text or "").split(maxsplit=2)
+    prefs = get_prefs(message.chat.id, message.from_user.id)
+    prefs["mode"] = "roleplay"
+    prefs["awaiting_prompt_photo"] = False
+    if len(parts) > 1:
+        prefs["character"] = resolve_character_key(parts[1])
+    if len(parts) > 2:
+        prefs["custom_name"] = sanitize_custom_name(parts[2])
+    save_prefs(message.chat.id, message.from_user.id, prefs)
+    bot.send_message(
+        message.chat.id,
+        format_status_header(prefs),
+        reply_markup=build_menu_markup(prefs),
+    )
+
+
+@bot.message_handler(commands=["buy", "stars", "unlock_id"])
+def handle_buy(message):
+    parts = (message.text or "").split()
+    target_user_id = message.from_user.id
+    if len(parts) > 1:
+        raw_id = parts[1].strip()
+        if raw_id.isdigit():
+            target_user_id = int(raw_id)
+        else:
+            bot.reply_to(message, "Usage: /unlock_id <numeric_user_id>")
+            return
+    _send_stars_invoice(message.chat.id, target_user_id)
+
+
+@bot.message_handler(commands=["status"])
+def handle_status(message):
+    user = message.from_user
+    prefs = get_prefs(message.chat.id, user.id)
+    sub = get_active_subscription(user.id)
+    if is_vip_free_user(user):
+        plan_text = "VIP / Admin (Unlimited)"
+    elif sub:
+        plan_text = f"{sub[0]} (till {sub[1].strftime('%Y-%m-%d')})"
+    else:
+        plan_text = f"Free ({FREE_DAILY_LIMIT}/day)"
+
+    bot.send_message(
+        message.chat.id,
+        f"{format_status_header(prefs)}\nPlan: {plan_text}",
+        reply_markup=build_menu_markup(prefs),
+    )
+
+
+@bot.pre_checkout_query_handler(func=lambda q: True)
+def handle_pre_checkout(pre_checkout_query):
+    bot.answer_pre_checkout_query(pre_checkout_query.id, ok=True)
+
+
+@bot.message_handler(content_types=["successful_payment"])
+def handle_successful_payment(message):
+    payment = message.successful_payment
+    payload = (payment.invoice_payload or "").strip()
+    target_id = message.from_user.id
+    if payload.startswith("sub28:"):
+        raw = payload.split(":", 1)[1].strip()
+        if raw.isdigit():
+            target_id = int(raw)
+
+    expiry = grant_subscription(target_id, "stars_28d", SUB_DAYS)
+    bot.send_message(
+        message.chat.id,
+        f"Payment received! ID {target_id} ka {SUB_DAYS}-day pass active hai (expiry: {expiry[:10]}).",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Photo -> Prompt Handler
+# ---------------------------------------------------------------------------
+@bot.message_handler(content_types=["photo"])
+def handle_photo(message):
+    user = message.from_user
+    prefs = get_prefs(message.chat.id, user.id)
+
+    allowed, _rem = check_and_consume_quota(user)
+    if not allowed:
+        bot.reply_to(message, "Aaj ki free limit khatam ho gayi. /buy use karein.")
+        return
+
+    photo = message.photo[-1]
+    file_info = bot.get_file(photo.file_id)
+    img_bytes = bot.download_file(file_info.file_path)
+
+    prefs["awaiting_prompt_photo"] = False
+    save_prefs(message.chat.id, user.id, prefs)
+
+    bot.send_chat_action(message.chat.id, "typing")
+    result = generate_image_to_prompt(img_bytes, "image/jpeg")
+    bot.reply_to(message, result, reply_markup=build_menu_markup(prefs))
+
+
+# ---------------------------------------------------------------------------
+# ReplyKeyboard Buttons & Text Chat / Roleplay
+# ---------------------------------------------------------------------------
+ROLE_LABEL_TO_KEY = {label.lower(): key for key, label in ROLE_BUTTONS}
+LANG_LABEL_TO_CODE = {short.lower(): code for code, short, _full in LANG_BUTTONS}
+
+
+def _strip_tick(text: str) -> str:
+    return text.replace("[✓] ", "").strip()
+
+
+@bot.message_handler(func=lambda m: bool(m.text), content_types=["text"])
+def handle_text(message):
+    user = message.from_user
+    raw_text = (message.text or "").strip()
+    clean_text = _strip_tick(raw_text)
+    low = clean_text.lower()
+
+    prefs = get_prefs(message.chat.id, user.id)
+
+    # Menu toggles
+    if low == "chat":
+        prefs["mode"] = "chat"
+        prefs["awaiting_prompt_photo"] = False
+        save_prefs(message.chat.id, user.id, prefs)
+        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
+        return
+
+    if low == "roleplay":
+        prefs["mode"] = "roleplay"
+        prefs["awaiting_prompt_photo"] = False
+        save_prefs(message.chat.id, user.id, prefs)
+        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
+        return
+
+    if low == "prompt":
+        prefs["awaiting_prompt_photo"] = True
+        save_prefs(message.chat.id, user.id, prefs)
+        bot.send_message(
+            message.chat.id,
+            "Ek photo bhejein, main uska AI prompt bana dunga.",
+            reply_markup=build_menu_markup(prefs),
+        )
+        return
+
+    if low in ROLE_LABEL_TO_KEY:
+        prefs["mode"] = "roleplay"
+        prefs["character"] = ROLE_LABEL_TO_KEY[low]
+        prefs["awaiting_prompt_photo"] = False
+        save_prefs(message.chat.id, user.id, prefs)
+        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
+        return
+
+    if low in LANG_LABEL_TO_CODE:
+        prefs["lang"] = LANG_LABEL_TO_CODE[low]
+        save_prefs(message.chat.id, user.id, prefs)
+        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
+        return
+
+    # Quota check
+    allowed, _rem = check_and_consume_quota(user)
+    if not allowed:
+        bot.reply_to(message, "Aaj ki free limit khatam ho gayi. /buy use karein.")
+        return
+
+    history_key = (message.chat.id, user.id)
+    history = user_history[history_key]
+    history.append(f"User: {clean_text}")
+    user_history[history_key] = history[-10:]
+
+    mode = str(prefs.get("mode", "roleplay"))
+    char_key = str(prefs.get("character", DEFAULT_CHARACTER))
+    custom_name = str(prefs.get("custom_name", ""))
+    lang_code = str(prefs.get("lang", "te"))
+
+    system_prompt = _make_system_prompt(
+        mode=mode,
+        character_key=char_key,
+        custom_name=custom_name,
+        lang_code=lang_code,
+        history=history,
+    )
+
+    bot.send_chat_action(message.chat.id, "typing")
+    reply = generate_gemini_text(clean_text, system_instruction=system_prompt)
+    if not reply:
+        reply = _make_offline_reply(
+            user_text=clean_text,
+            character_key=char_key,
+            custom_name=custom_name,
+            lang_code=lang_code,
+        )
+
+    reply = clean_roleplay_reply(reply)
+    history.append(f"Assistant: {reply}")
+    user_history[history_key] = history[-10:]
+
+    bot.reply_to(message, reply, reply_markup=build_menu_markup(prefs))
+
+
+# ---------------------------------------------------------------------------
+# Entrypoint
+# ---------------------------------------------------------------------------
+if __name__ == "__main__":
+    init_db()
+    print("[bot] starting polling...", flush=True)
+    bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
