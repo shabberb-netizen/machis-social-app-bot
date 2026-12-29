@@ -806,7 +806,10 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     track_user(uid)
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
-    await update.message.reply_text(" ", reply_markup=ReplyKeyboardRemove())
+    await update.message.reply_text(
+        "Keyboard cleared.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
     await update.message.reply_text(
         f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
         "/options - Mode, Character & Language buttons\n"
