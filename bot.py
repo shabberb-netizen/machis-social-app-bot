@@ -270,7 +270,7 @@ def _get_user_usage_record(data: dict, uid: int) -> dict:
 def is_owner_free(uid: int, username: str | None = None) -> bool:
     if int(uid) in OWNER_IDS:
         return True
-    if username and username.strip().lstrip("@").lower() in OWNER_USERNAMES:
+    if username is not None and username.strip().lstrip("@").lower() in OWNER_USERNAMES:
         return True
     return False
 
@@ -461,12 +461,11 @@ async def send_quota_limit_prompt(update: Update, uid: int) -> None:
             ],
         ]
     )
-    await update.message.reply_text(
-        f"Aapki aaj ki limit ({FREE_DAILY_LIMIT} free messages) poori ho gayi hai.
-"
-        f"Aage baat karne ke liye neeche se apna pass chunein:",
-        reply_markup=kb,
+    msg_text = (
+        f"Aapki aaj ki limit ({FREE_DAILY_LIMIT} free messages) poori ho gayi hai.\n"
+        "Aage baat karne ke liye neeche se apna pass chunein:"
     )
+    await update.message.reply_text(msg_text, reply_markup=kb)
 
 
 # --- User State ---
@@ -494,12 +493,9 @@ async def log_activity(
     mode = USER_MODE.get(uid, "chat")
     chat_type = update.effective_chat.type if update.effective_chat else "unknown"
     msg = (
-        f"User: {name} ({username})
-"
-        f"ID: {uid} | Chat: {chat_type} | Mode: {mode}
-"
-        f"Action: {action}
-"
+        f"User: {name} ({username})\n"
+        f"ID: {uid} | Chat: {chat_type} | Mode: {mode}\n"
+        f"Action: {action}\n"
         f"Text: {detail[:500]}"
     )
     try:
@@ -562,10 +558,7 @@ def clean_text(text: str) -> str:
     text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
     text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
     text = text.replace("**", "").replace("__", "")
-    text = re.sub(r"
-{3,}", "
-
-", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return sanitize_brand_text(text).strip()
 
 
@@ -744,18 +737,15 @@ async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
         "Do not add explanations, headings, or markdown."
     )
     user_payload = (
-        f"User input: {cleaned}
-"
-        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}
-"
+        f"User input: {cleaned}\n"
+        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
         f"Combined base: {mixed_input}"
     )
     final_prompt = await generate_gemini_reply(
         sys_inst, user_payload, update=update, temperature=0.7
     )
     if matched_keys:
-        reply = f"Matched: {', '.join(matched_keys)}
-Prompt: {final_prompt}"
+        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
     else:
         reply = f"Prompt: {final_prompt}"
     await update.message.reply_text(reply[:4000])
@@ -820,36 +810,21 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:
-"
-        "/options - Mode, Character & Language buttons
-"
-        "/stars - Check daily free limit & active pass
-"
-        "/buy - Buy 1-Day or Monthly pass with Stars
-"
-        "/character <role> [name] - Select roleplay character
-"
-        "/name <custom_name> - Set custom character name
-"
-        "/chat <msg> - Normal chat
-"
-        "/roleplay <msg> - Roleplay (voice notes supported)
-"
-        "/prompt <text> - Text prompt expansion
-"
-        "/lang - Language menu
-"
-        "/vibe <deep|romantic|care|flirty|bold>
-"
-        "/reloadcodes - Reload presets
-"
-        "/img <prompt> - Image
-"
-        "/stats - Known users count
-"
-        "/repair on|off - Maintenance mode
-"
+        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
+        "/options - Mode, Character & Language buttons\n"
+        "/stars - Check daily free limit & active pass\n"
+        "/buy - Buy 1-Day or Monthly pass with Stars\n"
+        "/character <role> [name] - Select roleplay character\n"
+        "/name <custom_name> - Set custom character name\n"
+        "/chat <msg> - Normal chat\n"
+        "/roleplay <msg> - Roleplay (voice notes supported)\n"
+        "/prompt <text> - Text prompt expansion\n"
+        "/lang - Language menu\n"
+        "/vibe <deep|romantic|care|flirty|bold>\n"
+        "/reloadcodes - Reload presets\n"
+        "/img <prompt> - Image\n"
+        "/stats - Known users count\n"
+        "/repair on|off - Maintenance mode\n"
         "/reset - Reset memory",
         reply_markup=build_options_keyboard(uid),
     )
@@ -871,18 +846,14 @@ async def stars_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if st["day_pass_active"]:
         dt = datetime.fromtimestamp(st["paid_until"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         await update.message.reply_text(
-            f"{BRAND_NAME} 1-Day Pass ACTIVE till {dt}.
-"
+            f"{BRAND_NAME} 1-Day Pass ACTIVE till {dt}.\n"
             f"Today's usage: {st['used']}/{st['limit']} ({st['remaining']} remaining)."
         )
         return
     await update.message.reply_text(
-        f"Daily Free Limit: {st['used']}/{st['limit']} used ({st['remaining']} remaining).
-"
-        f"1-Day Pass: {DAY_PASS_STARS} Stars ({DAY_PASS_LIMIT} msgs/day).
-"
-        f"Monthly Pass: {STARS_PRICE} Stars ({STAR_PASS_DAYS} days unlimited).
-"
+        f"Daily Free Limit: {st['used']}/{st['limit']} used ({st['remaining']} remaining).\n"
+        f"1-Day Pass: {DAY_PASS_STARS} Stars ({DAY_PASS_LIMIT} msgs/day).\n"
+        f"Monthly Pass: {STARS_PRICE} Stars ({STAR_PASS_DAYS} days unlimited).\n"
         "Use /buy to unlock."
     )
 
@@ -947,12 +918,9 @@ async def successful_payment_handler(update: Update, context: ContextTypes.DEFAU
         f"ID: {uid} | Plan: {plan_label} | Stars: {stars_paid} XTR | Charge: {charge_id} | Until: {dt}",
     )
     await update.message.reply_text(
-        f"Payment received ({stars_paid} Stars)!
-"
-        f"Plan: {plan_label}
-"
-        f"Active till: {dt}
-"
+        f"Payment received ({stars_paid} Stars)!\n"
+        f"Plan: {plan_label}\n"
+        f"Active till: {dt}\n"
         f"Aapka access turant activate ho gaya hai."
     )
 
@@ -968,10 +936,8 @@ async def character_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         profile = get_roleplay_profile(uid)
         cur_name = profile["name"] or "(default)"
         await update.message.reply_text(
-            f"Current: {profile['character']} | Name: {cur_name}
-"
-            f"Use: /character <role> [custom_name]
-"
+            f"Current: {profile['character']} | Name: {cur_name}\n"
+            f"Use: /character <role> [custom_name]\n"
             f"Roles: {names}"
         )
         return
@@ -997,8 +963,7 @@ async def name_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not raw:
         profile = get_roleplay_profile(uid)
         await update.message.reply_text(
-            f"Current name: {profile['name'] or '(default)'}
-"
+            f"Current name: {profile['name'] or '(default)'}\n"
             "Use: /name Priya (ya /name reset)"
         )
         return
