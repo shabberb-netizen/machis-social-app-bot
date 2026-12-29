@@ -1,8 +1,11 @@
+import json
 import os
 import re
 import sqlite3
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -34,7 +37,11 @@ if not BOT_TOKEN:
         "BOT_TOKEN ya TELEGRAM_BOT_TOKEN environment variable set nahi hai."
     )
 
-GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
+GEMINI_API_KEY = (
+    os.getenv("GEMINI_API_KEY")
+    or os.getenv("GOOGLE_API_KEY")
+    or ""
+).strip()
 GEMINI_MODEL = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 
 ADMIN_IDS: set[int] = {
@@ -43,7 +50,6 @@ ADMIN_IDS: set[int] = {
     if x.strip().isdigit()
 }
 
-# Free VIP accounts (usernames normalized lowercase without '@')
 FREE_USERNAMES: set[str] = {
     "basha061987",
     "basha7002",
@@ -106,20 +112,22 @@ bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 db_lock = threading.Lock()
 
 user_history: dict[tuple[int, int], list[str]] = defaultdict(list)
-user_prefs: dict[tuple[int, int], dict[str, object]] = defaultdict(
-    lambda: {
+user_prefs: dict[tuple[int, int], dict[str, object]] = {}
+
+
+def _default_prefs() -> dict[str, object]:
+    return {
         "mode": "roleplay",
-        "character": "companion",
+        "character": resolve_character_key(DEFAULT_CHARACTER),
         "custom_name": "",
         "tone": DEFAULT_TONE,
         "lang": "te",
         "awaiting_prompt_photo": False,
     }
-)
 
 
 # ---------------------------------------------------------------------------
-# SQLite Storage (Warnings, 28-Day Subscriptions, Daily Usage)
+# SQLite Storage (Warnings, Subscriptions, Daily Usage, User Settings)
 # ---------------------------------------------------------------------------
 def init_db() -> None:
     with db_lock:
@@ -153,6 +161,78 @@ def init_db() -> None:
                     PRIMARY KEY (user_id, day_key)
                 )
                 """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_settings (
+                    chat_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    mode TEXT NOT NULL DEFAULT 'roleplay',
+                    character_key TEXT NOT NULL DEFAULT 'girlfriend',
+                    custom_name TEXT NOT NULL DEFAULT '',
+                    lang TEXT NOT NULL DEFAULT 'te',
+                    PRIMARY KEY (chat_id, user_id)
+                )
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def get_prefs(chat_id: int, user_id: int) -> dict[str, object]:
+    key = (chat_id, user_id)
+    if key in user_prefs:
+        return user_prefs[key]
+
+    prefs = _default_prefs()
+    with db_lock:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            row = conn.execute(
+                """
+                SELECT mode, character_key, custom_name, lang
+                FROM user_settings
+                WHERE chat_id = ? AND user_id = ?
+                """,
+                (chat_id, user_id),
+            ).fetchone()
+            if row:
+                prefs["mode"] = row[0] if row[0] in ("chat", "roleplay") else "roleplay"
+                prefs["character"] = resolve_character_key(row[1])
+                prefs["custom_name"] = sanitize_custom_name(row[2])
+                prefs["lang"] = row[3] or "te"
+        finally:
+            conn.close()
+
+    user_prefs[key] = prefs
+    return prefs
+
+
+def save_prefs(chat_id: int, user_id: int, prefs: dict[str, object]) -> None:
+    user_prefs[(chat_id, user_id)] = prefs
+    with db_lock:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            conn.execute(
+                """
+                INSERT INTO user_settings (chat_id, user_id, mode, character_key, custom_name, lang)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(chat_id, user_id)
+                DO UPDATE SET
+                    mode = excluded.mode,
+                    character_key = excluded.character_key,
+                    custom_name = excluded.custom_name,
+                    lang = excluded.lang
+                """,
+                (
+                    chat_id,
+                    user_id,
+                    str(prefs.get("mode", "roleplay")),
+                    str(prefs.get("character", DEFAULT_CHARACTER)),
+                    str(prefs.get("custom_name", "")),
+                    str(prefs.get("lang", "te")),
+                ),
             )
             conn.commit()
         finally:
@@ -306,7 +386,7 @@ def _tick(label: str, active: bool) -> str:
 
 def build_menu_markup(prefs: dict[str, object]) -> types.ReplyKeyboardMarkup:
     mode = str(prefs.get("mode", "roleplay"))
-    role_key = str(prefs.get("character", "companion"))
+    role_key = str(prefs.get("character", DEFAULT_CHARACTER))
     lang_code = str(prefs.get("lang", "te"))
     awaiting_prompt = bool(prefs.get("awaiting_prompt_photo", False))
 
@@ -338,7 +418,7 @@ def build_menu_markup(prefs: dict[str, object]) -> types.ReplyKeyboardMarkup:
 
 def format_status_header(prefs: dict[str, object]) -> str:
     mode = str(prefs.get("mode", "roleplay"))
-    role_key = str(prefs.get("character", "companion"))
+    role_key = str(prefs.get("character", DEFAULT_CHARACTER))
     custom_name = str(prefs.get("custom_name", "")).strip()
     lang_code = str(prefs.get("lang", "te"))
 
@@ -354,27 +434,64 @@ def format_status_header(prefs: dict[str, object]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Gemini AI (Text + Image-to-Prompt)
+# Gemini AI (SDK + REST Fallback for Text & Image-to-Prompt)
 # ---------------------------------------------------------------------------
-def _get_gemini_client():
+def _gemini_rest_generate(parts: list[dict], system_instruction: str = "") -> str | None:
     if not GEMINI_API_KEY:
         return None
-    try:
-        from google import genai  # type: ignore
+    model = GEMINI_MODEL.removeprefix("models/")
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={GEMINI_API_KEY}"
+    )
+    payload: dict[str, object] = {
+        "contents": [{"role": "user", "parts": parts}],
+    }
+    if system_instruction:
+        payload["systemInstruction"] = {
+            "parts": [{"text": system_instruction}]
+        }
 
-        return genai.Client(api_key=GEMINI_API_KEY)
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return None
+        content = candidates[0].get("content") or {}
+        out_parts = content.get("parts") or []
+        texts = [p.get("text", "") for p in out_parts if isinstance(p, dict)]
+        joined = "".join(texts).strip()
+        return joined or None
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="ignore")[:300]
+        except Exception:
+            pass
+        print(f"[gemini-rest] HTTP {exc.code}: {body}")
+        return None
     except Exception as exc:
-        print(f"[gemini] init error: {exc}")
+        print(f"[gemini-rest] error: {exc}")
         return None
 
 
 def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | None:
-    client = _get_gemini_client()
-    if client is None:
+    if not GEMINI_API_KEY:
+        print("[gemini] GEMINI_API_KEY missing")
         return None
+
     try:
+        from google import genai  # type: ignore
         from google.genai import types as gtypes  # type: ignore
 
+        client = genai.Client(api_key=GEMINI_API_KEY)
         config = (
             gtypes.GenerateContentConfig(system_instruction=system_instruction)
             if system_instruction
@@ -386,33 +503,52 @@ def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | Non
             config=config,
         )
         text = (getattr(resp, "text", None) or "").strip()
-        return text or None
+        if text:
+            return text
     except Exception as exc:
-        print(f"[gemini] text error: {exc}")
-        return None
+        print(f"[gemini-sdk] text error: {exc}")
+
+    return _gemini_rest_generate(
+        parts=[{"text": prompt}],
+        system_instruction=system_instruction,
+    )
 
 
 def generate_image_to_prompt(image_bytes: bytes, mime_type: str = "image/jpeg") -> str:
-    client = _get_gemini_client()
-    if client is None:
+    if not GEMINI_API_KEY:
         return "GEMINI_API_KEY set nahi hai."
+
+    instruction = (
+        "Describe this image as a detailed AI image-generation prompt "
+        "(subject, pose, lighting, camera, colors, mood), then add a short Hinglish summary."
+    )
+
     try:
+        from google import genai  # type: ignore
         from google.genai import types as gtypes  # type: ignore
 
+        client = genai.Client(api_key=GEMINI_API_KEY)
         part = gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-        instruction = (
-            "Describe this image as a detailed AI image-generation prompt "
-            "(subject, pose, lighting, camera, colors, mood), then add a short Hinglish summary."
-        )
         resp = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=[part, instruction],
         )
         text = (getattr(resp, "text", None) or "").strip()
-        return text or "Prompt generate nahi ho saka."
+        if text:
+            return text
     except Exception as exc:
-        print(f"[gemini] vision error: {exc}")
-        return f"Image-to-prompt error: {exc}"
+        print(f"[gemini-sdk] vision error: {exc}")
+
+    import base64
+
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    rest_text = _gemini_rest_generate(
+        parts=[
+            {"inlineData": {"mimeType": mime_type, "data": b64}},
+            {"text": instruction},
+        ]
+    )
+    return rest_text or "Prompt generate nahi ho saka."
 
 
 # ---------------------------------------------------------------------------
@@ -528,8 +664,7 @@ def _send_stars_invoice(chat_id: int, target_user_id: int) -> None:
 
 @bot.message_handler(commands=["start", "menu", "help"])
 def handle_start(message):
-    key = (message.chat.id, message.from_user.id)
-    prefs = user_prefs[key]
+    prefs = get_prefs(message.chat.id, message.from_user.id)
     bot.send_message(
         message.chat.id,
         format_status_header(prefs),
@@ -540,14 +675,14 @@ def handle_start(message):
 @bot.message_handler(commands=["roleplay", "rp"])
 def handle_roleplay_cmd(message):
     parts = (message.text or "").split(maxsplit=2)
-    key = (message.chat.id, message.from_user.id)
-    prefs = user_prefs[key]
+    prefs = get_prefs(message.chat.id, message.from_user.id)
     prefs["mode"] = "roleplay"
     prefs["awaiting_prompt_photo"] = False
     if len(parts) > 1:
         prefs["character"] = resolve_character_key(parts[1])
     if len(parts) > 2:
         prefs["custom_name"] = sanitize_custom_name(parts[2])
+    save_prefs(message.chat.id, message.from_user.id, prefs)
     bot.send_message(
         message.chat.id,
         format_status_header(prefs),
@@ -557,252 +692,3 @@ def handle_roleplay_cmd(message):
 
 @bot.message_handler(commands=["buy", "stars", "unlock_id"])
 def handle_buy(message):
-    parts = (message.text or "").split()
-    target_uid = message.from_user.id
-    if len(parts) > 1 and parts[1].isdigit():
-        target_uid = int(parts[1])
-    _send_stars_invoice(message.chat.id, target_uid)
-
-
-@bot.pre_checkout_query_handler(func=lambda q: True)
-def handle_pre_checkout(query):
-    bot.answer_pre_checkout_query(query.id, ok=True)
-
-
-@bot.message_handler(content_types=["successful_payment"])
-def handle_successful_payment(message):
-    payload = message.successful_payment.invoice_payload or ""
-    target_uid = message.from_user.id
-    if payload.startswith("sub28:"):
-        part = payload.split(":", 1)[1]
-        if part.isdigit():
-            target_uid = int(part)
-    exp_iso = grant_subscription(target_uid, "stars28", SUB_DAYS)
-    bot.reply_to(
-        message,
-        f"ID {target_uid} unlock ho gayi ({SUB_DAYS} days). Expiry (UTC): {exp_iso}",
-    )
-
-
-@bot.message_handler(commands=["status"])
-def handle_status(message):
-    user = message.from_user
-    if is_vip_free_user(user):
-        bot.reply_to(message, "Free VIP account (unlimited).")
-        return
-    sub = get_active_subscription(user.id)
-    if sub:
-        plan_code, exp = sub
-        bot.reply_to(
-            message,
-            f"Active: {plan_code}\nExpires (UTC): {exp.strftime('%Y-%m-%d %H:%M')}",
-        )
-    else:
-        bot.reply_to(
-            message,
-            f"Free limit: {FREE_DAILY_LIMIT}/day. 28-day pass ({STARS_PRICE} Stars): /buy",
-        )
-
-
-@bot.message_handler(commands=["unlock"])
-def handle_admin_unlock(message):
-    if message.from_user.id not in ADMIN_IDS:
-        bot.reply_to(message, "Admin only.")
-        return
-    parts = (message.text or "").split()
-    if len(parts) < 2 or not parts[1].isdigit():
-        bot.reply_to(message, "Usage: /unlock <user_id> [days]")
-        return
-    target_uid = int(parts[1])
-    days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else SUB_DAYS
-    exp_iso = grant_subscription(target_uid, "manual", days)
-    bot.reply_to(message, f"Unlocked {target_uid} for {days}d -> {exp_iso}")
-
-
-# ---------------------------------------------------------------------------
-# Photo Handler (Image-to-Prompt)
-# ---------------------------------------------------------------------------
-@bot.message_handler(content_types=["photo"])
-def handle_photo(message):
-    user = message.from_user
-    allowed, _rem = check_and_consume_quota(user)
-    if not allowed:
-        bot.reply_to(
-            message,
-            f"28-day pass expire ya {FREE_DAILY_LIMIT}/day limit full. /buy ({STARS_PRICE} Stars)",
-        )
-        return
-
-    key = (message.chat.id, user.id)
-    prefs = user_prefs[key]
-    prefs["awaiting_prompt_photo"] = False
-
-    bot.send_chat_action(message.chat.id, "typing")
-    photo = message.photo[-1]
-    file_info = bot.get_file(photo.file_id)
-    img_bytes = bot.download_file(file_info.file_path)
-    out = generate_image_to_prompt(img_bytes, mime_type="image/jpeg")
-    bot.send_message(message.chat.id, out, reply_markup=build_menu_markup(prefs))
-
-
-# ---------------------------------------------------------------------------
-# Menu Button Matching & Private Chat
-# ---------------------------------------------------------------------------
-def _normalize_btn(text: str) -> str:
-    return text.replace("[✓]", "").strip().lower()
-
-
-def _try_handle_menu_button(message, prefs: dict[str, object]) -> bool:
-    norm = _normalize_btn(message.text or "")
-
-    if norm == "chat":
-        prefs["mode"] = "chat"
-        prefs["awaiting_prompt_photo"] = False
-        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-        return True
-
-    if norm == "roleplay":
-        prefs["mode"] = "roleplay"
-        prefs["awaiting_prompt_photo"] = False
-        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-        return True
-
-    if norm == "prompt":
-        prefs["awaiting_prompt_photo"] = True
-        bot.send_message(
-            message.chat.id,
-            "Photo bhejein.",
-            reply_markup=build_menu_markup(prefs),
-        )
-        return True
-
-    for key, label in ROLE_BUTTONS:
-        if norm == label.lower():
-            prefs["character"] = key
-            prefs["mode"] = "roleplay"
-            prefs["awaiting_prompt_photo"] = False
-            bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-            return True
-
-    for code, label, _full in LANG_BUTTONS:
-        if norm == label.lower():
-            prefs["lang"] = code
-            prefs["awaiting_prompt_photo"] = False
-            bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-            return True
-
-    return False
-
-
-@bot.message_handler(func=lambda m: m.chat.type == "private", content_types=["text"])
-def handle_private_text(message):
-    user_text = (message.text or "").strip()
-    if not user_text:
-        return
-
-    user = message.from_user
-    key = (message.chat.id, user.id)
-    prefs = user_prefs[key]
-
-    if _try_handle_menu_button(message, prefs):
-        return
-
-    allowed, remaining = check_and_consume_quota(user)
-    if not allowed:
-        bot.reply_to(
-            message,
-            f"Lock active: {FREE_DAILY_LIMIT}/day limit full ya pass expire. /buy ({STARS_PRICE} Stars)",
-        )
-        return
-
-    history = user_history[key]
-    mode = str(prefs.get("mode", "roleplay"))
-    lang_code = str(prefs.get("lang", "te"))
-    role_key = str(prefs.get("character", DEFAULT_CHARACTER))
-    custom_name = str(prefs.get("custom_name", ""))
-    tone = str(prefs.get("tone", DEFAULT_TONE))
-
-    lang_name_map = {
-        "hi": "Hindi / Hinglish",
-        "te": "Telugu",
-        "ta": "Tamil",
-        "kn": "Kannada",
-        "ml": "Malayalam",
-        "en": "English",
-    }
-    preferred_lang = lang_name_map.get(lang_code, "Telugu")
-
-    bot.send_chat_action(message.chat.id, "typing")
-
-    if mode == "roleplay":
-        prompt, system_inst = build_roleplay_prompt(
-            user_text=user_text,
-            history=history,
-            vibe=DEFAULT_VIBE,
-            tone=tone,
-            preferred_lang=preferred_lang,
-            character_key=role_key,
-            custom_name=custom_name,
-            mode="roleplay",
-        )
-        ai_reply = generate_gemini_text(prompt, system_instruction=system_inst)
-        if ai_reply and not ai_reply.lower().startswith("as an ai"):
-            reply = clean_roleplay_reply(
-                ai_reply,
-                brand_name=get_persona_name("roleplay"),
-                custom_name=custom_name,
-            )
-        else:
-            raw_off = build_offline_roleplay_reply(
-                user_text=user_text,
-                character_key=role_key,
-                custom_name=custom_name,
-                tone=tone,
-                history_len=len(history),
-                lang_code=lang_code,
-                include_prefix=True,
-                mode="roleplay",
-            )
-            reply = clean_roleplay_reply(
-                raw_off,
-                brand_name=get_persona_name("roleplay"),
-                custom_name=custom_name,
-            )
-        history.append(f"User: {user_text}")
-        history.append(f"Ruby: {reply}")
-    else:
-        persona = get_persona_name("chat")
-        ai_reply = generate_gemini_text(
-            user_text,
-            system_instruction=f"You are {persona}. Reply concisely in {preferred_lang}.",
-        )
-        reply = ai_reply or f"{persona}: Boliye, kya madad chahiye?"
-        history.append(f"User: {user_text}")
-        history.append(f"{persona}: {reply}")
-
-    user_history[key] = history[-12:]
-
-    if 0 <= remaining <= 3:
-        reply = f"{reply}\n\n(Remaining: {remaining} — /buy)"
-
-    bot.reply_to(message, reply)
-
-
-if __name__ == "__main__":
-    init_db()
-    try:
-        bot.remove_webhook()
-    except Exception as exc:
-        print(f"[startup] remove_webhook skipped: {exc}")
-
-    print("Bot polling started...")
-    while True:
-        try:
-            bot.infinity_polling(
-                skip_pending=True,
-                timeout=30,
-                long_polling_timeout=30,
-            )
-        except Exception as exc:
-            print(f"[polling] error: {exc} — retrying in 5s")
-            time.sleep(5)
