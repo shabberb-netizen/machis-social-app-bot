@@ -69,6 +69,7 @@ ROLE_BUTTONS: list[tuple[str, str]] = [
     ("sister", "Sister"),
     ("father", "Father"),
     ("mother", "Mother"),
+    ("aunty", "Aunty"),
     ("bhabi", "Bhabi"),
     ("wife", "Wife"),
     ("girlfriend", "Girlfriend"),
