@@ -58,9 +58,13 @@ BRAND_NAME = "Machis"
 LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
 
 # --- Quota & Telegram Stars Config ---
-FREE_MONTHLY_LIMIT = int(os.getenv("FREE_MONTHLY_LIMIT", "50"))
-STARS_PRICE = int(os.getenv("STARS_PRICE", "20"))  # 15 ya 20 Stars (Railway env se badal sakte hain)
+FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "50"))
+DAY_PASS_LIMIT = int(os.getenv("DAY_PASS_LIMIT", "200"))
+DAY_PASS_STARS = int(os.getenv("DAY_PASS_STARS", "2"))
+
+STARS_PRICE = int(os.getenv("STARS_PRICE", "20"))  # 15 se 200 Stars (Monthly Pass)
 STAR_PASS_DAYS = int(os.getenv("STAR_PASS_DAYS", "30"))
+
 
 def _parse_owner_ids() -> set[int]:
     raw = os.getenv("OWNER_IDS", "").strip()
@@ -71,7 +75,19 @@ def _parse_owner_ids() -> set[int]:
             ids.add(int(part))
     return ids
 
+
+def _parse_owner_usernames() -> set[str]:
+    defaults = {"basha061987", "basha7002"}
+    raw = os.getenv("OWNER_USERNAMES", "").strip()
+    for part in raw.split(","):
+        cleaned = part.strip().lstrip("@").lower()
+        if cleaned:
+            defaults.add(cleaned)
+    return defaults
+
+
 OWNER_IDS: set[int] = _parse_owner_ids()
+OWNER_USERNAMES: set[str] = _parse_owner_usernames()
 
 VOICE_MAP_FEMALE = {
     "hi": "hi-IN-SwaraNeural",
@@ -132,8 +148,8 @@ GEMINI_TIMEOUT_SEC = 25.0
 prompt_engine = PromptEngine(CODES_FILE if CODES_FILE.exists() else FALLBACK_CODES_FILE)
 
 
-def _current_month_key() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m")
+def _current_day_key() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
 def _now_ts() -> int:
@@ -238,28 +254,35 @@ def _get_user_usage_record(data: dict, uid: int) -> dict:
     rec = data.get(key)
     if not isinstance(rec, dict):
         rec = {}
-    month = _current_month_key()
-    if rec.get("month") != month:
-        rec["month"] = month
+    day = _current_day_key()
+    if rec.get("day") != day:
+        rec["day"] = day
         rec["count"] = 0
     rec.setdefault("count", 0)
+    rec.setdefault("day_pass_until", 0)
     rec.setdefault("paid_until", 0)
     rec.setdefault("stars_paid_total", 0)
+    rec.setdefault("activation_logs", [])
     data[key] = rec
     return rec
 
 
-def is_owner_free(uid: int) -> bool:
-    return int(uid) in OWNER_IDS
+def is_owner_free(uid: int, username: str | None = None) -> bool:
+    if int(uid) in OWNER_IDS:
+        return True
+    if username and username.strip().lstrip("@").lower() in OWNER_USERNAMES:
+        return True
+    return False
 
 
-def get_quota_status(uid: int) -> dict:
-    if is_owner_free(uid):
+def get_quota_status(uid: int, username: str | None = None) -> dict:
+    if is_owner_free(uid, username):
         return {
             "unlimited": True,
-            "paid_active": True,
+            "monthly_active": True,
+            "day_pass_active": False,
             "used": 0,
-            "limit": FREE_MONTHLY_LIMIT,
+            "limit": FREE_DAILY_LIMIT,
             "remaining": 999999,
             "paid_until": 0,
         }
@@ -267,88 +290,182 @@ def get_quota_status(uid: int) -> dict:
     rec = _get_user_usage_record(data, uid)
     now = _now_ts()
     paid_until = int(rec.get("paid_until") or 0)
-    paid_active = paid_until > now
+    day_pass_until = int(rec.get("day_pass_until") or 0)
+    monthly_active = paid_until > now
+    day_pass_active = day_pass_until > now and not monthly_active
+    limit = DAY_PASS_LIMIT if day_pass_active else FREE_DAILY_LIMIT
     used = int(rec.get("count") or 0)
-    remaining = max(0, FREE_MONTHLY_LIMIT - used)
+    remaining = 999999 if monthly_active else max(0, limit - used)
     return {
         "unlimited": False,
-        "paid_active": paid_active,
+        "monthly_active": monthly_active,
+        "day_pass_active": day_pass_active,
         "used": used,
-        "limit": FREE_MONTHLY_LIMIT,
+        "limit": limit,
         "remaining": remaining,
-        "paid_until": paid_until,
+        "paid_until": paid_until if monthly_active else day_pass_until,
     }
 
 
-async def check_and_consume_quota(uid: int) -> tuple[bool, dict]:
-    if is_owner_free(uid):
-        return True, get_quota_status(uid)
+async def check_and_consume_quota(uid: int, username: str | None = None) -> tuple[bool, dict]:
+    if is_owner_free(uid, username):
+        return True, get_quota_status(uid, username)
     async with USAGE_LOCK:
         data = _load_json_dict(USAGE_STATE_FILE)
         rec = _get_user_usage_record(data, uid)
         now = _now_ts()
         paid_until = int(rec.get("paid_until") or 0)
-        if paid_until > now:
-            rec["count"] = int(rec.get("count") or 0) + 1
-            _save_json_dict(USAGE_STATE_FILE, data)
-            return True, {
-                "unlimited": False,
-                "paid_active": True,
-                "used": rec["count"],
-                "limit": FREE_MONTHLY_LIMIT,
-                "remaining": max(0, FREE_MONTHLY_LIMIT - rec["count"]),
-                "paid_until": paid_until,
-            }
+        day_pass_until = int(rec.get("day_pass_until") or 0)
         used = int(rec.get("count") or 0)
-        if used < FREE_MONTHLY_LIMIT:
+
+        # Monthly unlimited pass active
+        if paid_until > now:
             rec["count"] = used + 1
             _save_json_dict(USAGE_STATE_FILE, data)
             return True, {
                 "unlimited": False,
-                "paid_active": False,
+                "monthly_active": True,
+                "day_pass_active": False,
                 "used": rec["count"],
-                "limit": FREE_MONTHLY_LIMIT,
-                "remaining": max(0, FREE_MONTHLY_LIMIT - rec["count"]),
+                "limit": FREE_DAILY_LIMIT,
+                "remaining": 999999,
                 "paid_until": paid_until,
+            }
+
+        # 1-Day pass (200/day limit)
+        if day_pass_until > now:
+            if used < DAY_PASS_LIMIT:
+                rec["count"] = used + 1
+                _save_json_dict(USAGE_STATE_FILE, data)
+                return True, {
+                    "unlimited": False,
+                    "monthly_active": False,
+                    "day_pass_active": True,
+                    "used": rec["count"],
+                    "limit": DAY_PASS_LIMIT,
+                    "remaining": max(0, DAY_PASS_LIMIT - rec["count"]),
+                    "paid_until": day_pass_until,
+                }
+            return False, {
+                "unlimited": False,
+                "monthly_active": False,
+                "day_pass_active": True,
+                "used": used,
+                "limit": DAY_PASS_LIMIT,
+                "remaining": 0,
+                "paid_until": day_pass_until,
+            }
+
+        # Normal Free user (50/day limit)
+        if used < FREE_DAILY_LIMIT:
+            rec["count"] = used + 1
+            _save_json_dict(USAGE_STATE_FILE, data)
+            return True, {
+                "unlimited": False,
+                "monthly_active": False,
+                "day_pass_active": False,
+                "used": rec["count"],
+                "limit": FREE_DAILY_LIMIT,
+                "remaining": max(0, FREE_DAILY_LIMIT - rec["count"]),
+                "paid_until": 0,
             }
         return False, {
             "unlimited": False,
-            "paid_active": False,
+            "monthly_active": False,
+            "day_pass_active": False,
             "used": used,
-            "limit": FREE_MONTHLY_LIMIT,
+            "limit": FREE_DAILY_LIMIT,
             "remaining": 0,
-            "paid_until": paid_until,
+            "paid_until": 0,
         }
 
 
-async def grant_stars_pass(uid: int, stars_amount: int) -> int:
+async def grant_stars_pass(uid: int, stars_amount: int, plan_type: str, charge_id: str) -> int:
     async with USAGE_LOCK:
         data = _load_json_dict(USAGE_STATE_FILE)
         rec = _get_user_usage_record(data, uid)
         now = _now_ts()
-        current_until = int(rec.get("paid_until") or 0)
-        base = current_until if current_until > now else now
-        new_until = base + (STAR_PASS_DAYS * 86400)
-        rec["paid_until"] = new_until
+        if plan_type == "day":
+            current_until = int(rec.get("day_pass_until") or 0)
+            base = current_until if current_until > now else now
+            new_until = base + 86400
+            rec["day_pass_until"] = new_until
+        else:
+            current_until = int(rec.get("paid_until") or 0)
+            base = current_until if current_until > now else now
+            new_until = base + (STAR_PASS_DAYS * 86400)
+            rec["paid_until"] = new_until
+
         rec["stars_paid_total"] = int(rec.get("stars_paid_total") or 0) + int(stars_amount)
+        logs = rec.get("activation_logs")
+        if not isinstance(logs, list):
+            logs = []
+        logs.append(
+            {
+                "ts": now,
+                "plan": plan_type,
+                "stars": int(stars_amount),
+                "charge_id": charge_id,
+                "until": new_until,
+            }
+        )
+        rec["activation_logs"] = logs[-20:]
         _save_json_dict(USAGE_STATE_FILE, data)
         return new_until
 
 
-async def send_stars_invoice(update: Update, uid: int) -> None:
-    if not update.message:
-        return
-    prices = [LabeledPrice(label=f"{BRAND_NAME} Monthly Pass ({STAR_PASS_DAYS} days)", amount=STARS_PRICE)]
-    await update.message.send_invoice(
-        title=f"{BRAND_NAME} Monthly Access",
+async def send_day_pass_invoice(message_target, uid: int) -> None:
+    prices = [LabeledPrice(label=f"{BRAND_NAME} 1-Day Pass ({DAY_PASS_LIMIT} msgs)", amount=DAY_PASS_STARS)]
+    await message_target.reply_invoice(
+        title=f"{BRAND_NAME} 1-Day Access",
         description=(
-            f"Aapki monthly {FREE_MONTHLY_LIMIT} free limit khatam ho gayi hai. "
-            f"{STARS_PRICE} Telegram Stars se {STAR_PASS_DAYS} din unlimited chat, roleplay, voice aur image unlock karein."
+            f"Sirf {DAY_PASS_STARS} Telegram Stars mein aaj ke liye {DAY_PASS_LIMIT} messages ki limit unlock karein."
         ),
-        payload=f"stars_pass:{uid}:{_current_month_key()}",
-        provider_token="",  # Telegram Stars ke liye empty string zaroori hai
+        payload=f"stars_day:{uid}:{_current_day_key()}",
+        provider_token="",
         currency="XTR",
         prices=prices,
+    )
+
+
+async def send_monthly_pass_invoice(message_target, uid: int) -> None:
+    prices = [LabeledPrice(label=f"{BRAND_NAME} Monthly Pass ({STAR_PASS_DAYS} days)", amount=STARS_PRICE)]
+    await message_target.reply_invoice(
+        title=f"{BRAND_NAME} Monthly Access",
+        description=(
+            f"{STARS_PRICE} Telegram Stars se {STAR_PASS_DAYS} din unlimited chat, roleplay, voice aur image unlock karein."
+        ),
+        payload=f"stars_monthly:{uid}:{_current_day_key()}",
+        provider_token="",
+        currency="XTR",
+        prices=prices,
+    )
+
+
+async def send_quota_limit_prompt(update: Update, uid: int) -> None:
+    if not update.message:
+        return
+    kb = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    f"1-Day Pass ({DAY_PASS_STARS}★ - {DAY_PASS_LIMIT} msgs)",
+                    callback_data="stars:buy_day",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    f"Monthly Pass ({STARS_PRICE}★ - {STAR_PASS_DAYS} days)",
+                    callback_data="stars:buy_monthly",
+                )
+            ],
+        ]
+    )
+    await update.message.reply_text(
+        f"Aapki aaj ki limit ({FREE_DAILY_LIMIT} free messages) poori ho gayi hai.
+"
+        f"Aage baat karne ke liye neeche se apna pass chunein:",
+        reply_markup=kb,
     )
 
 
@@ -377,9 +494,12 @@ async def log_activity(
     mode = USER_MODE.get(uid, "chat")
     chat_type = update.effective_chat.type if update.effective_chat else "unknown"
     msg = (
-        f"User: {name} ({username})\n"
-        f"ID: {uid} | Chat: {chat_type} | Mode: {mode}\n"
-        f"Action: {action}\n"
+        f"User: {name} ({username})
+"
+        f"ID: {uid} | Chat: {chat_type} | Mode: {mode}
+"
+        f"Action: {action}
+"
         f"Text: {detail[:500]}"
     )
     try:
@@ -442,7 +562,10 @@ def clean_text(text: str) -> str:
     text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
     text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
     text = text.replace("**", "").replace("__", "")
-    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"
+{3,}", "
+
+", text)
     return sanitize_brand_text(text).strip()
 
 
@@ -475,17 +598,21 @@ def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(c_label("mother", "Mother"), callback_data="char:mother"),
+                InlineKeyboardButton(c_label("aunt", "Aunty"), callback_data="char:aunt"),
                 InlineKeyboardButton(c_label("bhabi", "Bhabi"), callback_data="char:bhabi"),
-                InlineKeyboardButton(c_label("wife", "Wife"), callback_data="char:wife"),
             ],
             [
+                InlineKeyboardButton(c_label("wife", "Wife"), callback_data="char:wife"),
                 InlineKeyboardButton(c_label("girlfriend", "Girlfriend"), callback_data="char:girlfriend"),
                 InlineKeyboardButton(c_label("boyfriend", "Boyfriend"), callback_data="char:boyfriend"),
-                InlineKeyboardButton(c_label("lover", "Lover"), callback_data="char:lover"),
             ],
             [
+                InlineKeyboardButton(c_label("lover", "Lover"), callback_data="char:lover"),
                 InlineKeyboardButton(c_label("companion", "Companion"), callback_data="char:companion"),
-                InlineKeyboardButton(f"Buy Pass ({STARS_PRICE}★)", callback_data="stars:buy"),
+            ],
+            [
+                InlineKeyboardButton(f"1-Day ({DAY_PASS_STARS}★)", callback_data="stars:buy_day"),
+                InlineKeyboardButton(f"Monthly ({STARS_PRICE}★)", callback_data="stars:buy_monthly"),
             ],
             [
                 InlineKeyboardButton(l_label("hi", "हिंदी"), callback_data="lang:hi"),
@@ -541,7 +668,10 @@ def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str
         return clean_text(resp.text or "") or f"Hmm, {BRAND_NAME} ko ek second do... phir se bolo?"
     except Exception as exc:
         logger.error("Gemini error: %s", exc)
-        return f"Connection mein thodi dikkat aayi: {exc}"
+        err_str = str(exc)
+        if "RESOURCE_EXHAUSTED" in err_str or "429" in err_str:
+            return "Thoda traffic zyada hai, kripya kuch samay baad dubara try karein."
+        return "Connection mein thodi dikkat aayi, ek baar phir bhejo?"
 
 
 async def generate_gemini_reply(
@@ -577,10 +707,11 @@ def _generate_image_bytes(final_prompt: str) -> bytes | None:
 
 
 async def _ensure_quota_or_invoice(update: Update, uid: int) -> bool:
-    allowed, _ = await check_and_consume_quota(uid)
+    username = update.effective_user.username if update.effective_user else None
+    allowed, _ = await check_and_consume_quota(uid, username)
     if allowed:
         return True
-    await send_stars_invoice(update, uid)
+    await send_quota_limit_prompt(update, uid)
     return False
 
 
@@ -613,15 +744,18 @@ async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
         "Do not add explanations, headings, or markdown."
     )
     user_payload = (
-        f"User input: {cleaned}\n"
-        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
+        f"User input: {cleaned}
+"
+        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}
+"
         f"Combined base: {mixed_input}"
     )
     final_prompt = await generate_gemini_reply(
         sys_inst, user_payload, update=update, temperature=0.7
     )
     if matched_keys:
-        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
+        reply = f"Matched: {', '.join(matched_keys)}
+Prompt: {final_prompt}"
     else:
         reply = f"Prompt: {final_prompt}"
     await update.message.reply_text(reply[:4000])
@@ -686,21 +820,36 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
-        "/options - Mode, Character & Language buttons\n"
-        "/stars - Check free monthly limit & Stars pass\n"
-        "/buy - Buy monthly pass with Telegram Stars\n"
-        "/character <role> [name] - Select roleplay character\n"
-        "/name <custom_name> - Set custom character name\n"
-        "/chat <msg> - Normal chat\n"
-        "/roleplay <msg> - Roleplay (voice notes supported)\n"
-        "/prompt <text> - Text prompt expansion\n"
-        "/lang - Language menu\n"
-        "/vibe <deep|romantic|care|flirty|bold>\n"
-        "/reloadcodes - Reload presets\n"
-        "/img <prompt> - Image\n"
-        "/stats - Known users count\n"
-        "/repair on|off - Maintenance mode\n"
+        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:
+"
+        "/options - Mode, Character & Language buttons
+"
+        "/stars - Check daily free limit & active pass
+"
+        "/buy - Buy 1-Day or Monthly pass with Stars
+"
+        "/character <role> [name] - Select roleplay character
+"
+        "/name <custom_name> - Set custom character name
+"
+        "/chat <msg> - Normal chat
+"
+        "/roleplay <msg> - Roleplay (voice notes supported)
+"
+        "/prompt <text> - Text prompt expansion
+"
+        "/lang - Language menu
+"
+        "/vibe <deep|romantic|care|flirty|bold>
+"
+        "/reloadcodes - Reload presets
+"
+        "/img <prompt> - Image
+"
+        "/stats - Known users count
+"
+        "/repair on|off - Maintenance mode
+"
         "/reset - Reset memory",
         reply_markup=build_options_keyboard(uid),
     )
@@ -710,17 +859,31 @@ async def stars_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     uid = update.effective_user.id
-    st = get_quota_status(uid)
+    username = update.effective_user.username
+    st = get_quota_status(uid, username)
     if st["unlimited"]:
         await update.message.reply_text(f"{BRAND_NAME}: Owner/Free account (Unlimited).")
         return
-    if st["paid_active"]:
+    if st["monthly_active"]:
         dt = datetime.fromtimestamp(st["paid_until"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        await update.message.reply_text(f"{BRAND_NAME} Stars Pass ACTIVE till {dt}.")
+        await update.message.reply_text(f"{BRAND_NAME} Monthly Pass ACTIVE till {dt}.")
+        return
+    if st["day_pass_active"]:
+        dt = datetime.fromtimestamp(st["paid_until"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        await update.message.reply_text(
+            f"{BRAND_NAME} 1-Day Pass ACTIVE till {dt}.
+"
+            f"Today's usage: {st['used']}/{st['limit']} ({st['remaining']} remaining)."
+        )
         return
     await update.message.reply_text(
-        f"Monthly Free Limit: {st['used']}/{st['limit']} used ({st['remaining']} remaining).\n"
-        f"Pass Price: {STARS_PRICE} Stars for {STAR_PASS_DAYS} days. Use /buy to unlock."
+        f"Daily Free Limit: {st['used']}/{st['limit']} used ({st['remaining']} remaining).
+"
+        f"1-Day Pass: {DAY_PASS_STARS} Stars ({DAY_PASS_LIMIT} msgs/day).
+"
+        f"Monthly Pass: {STARS_PRICE} Stars ({STAR_PASS_DAYS} days unlimited).
+"
+        "Use /buy to unlock."
     )
 
 
@@ -728,17 +891,38 @@ async def buy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     uid = update.effective_user.id
-    if is_owner_free(uid):
+    username = update.effective_user.username
+    if is_owner_free(uid, username):
         await update.message.reply_text("Aapki ID free/owner list mein hai, payment ki zaroorat nahi.")
         return
-    await send_stars_invoice(update, uid)
+    kb = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    f"1-Day Pass ({DAY_PASS_STARS}★ - {DAY_PASS_LIMIT} msgs)",
+                    callback_data="stars:buy_day",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    f"Monthly Pass ({STARS_PRICE}★ - {STAR_PASS_DAYS} days)",
+                    callback_data="stars:buy_monthly",
+                )
+            ],
+        ]
+    )
+    await update.message.reply_text(
+        f"{BRAND_NAME} Stars Pass chunein:",
+        reply_markup=kb,
+    )
 
 
 async def precheckout_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.pre_checkout_query
     if not query:
         return
-    if query.invoice_payload.startswith("stars_pass:") and query.currency == "XTR":
+    valid_prefix = query.invoice_payload.startswith(("stars_day:", "stars_monthly:"))
+    if valid_prefix and query.currency == "XTR":
         await query.answer(ok=True)
     else:
         await query.answer(ok=False, error_message="Invalid payment payload.")
@@ -749,12 +933,27 @@ async def successful_payment_handler(update: Update, context: ContextTypes.DEFAU
         return
     uid = update.effective_user.id
     payment = update.message.successful_payment
-    stars_paid = int(payment.total_amount or STARS_PRICE)
-    new_until = await grant_stars_pass(uid, stars_paid)
+    payload = payment.invoice_payload or ""
+    plan_type = "day" if payload.startswith("stars_day:") else "monthly"
+    stars_paid = int(payment.total_amount or (DAY_PASS_STARS if plan_type == "day" else STARS_PRICE))
+    charge_id = payment.telegram_payment_charge_id or ""
+    new_until = await grant_stars_pass(uid, stars_paid, plan_type, charge_id)
     dt = datetime.fromtimestamp(new_until, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    await log_activity(context, update, "STARS_PAYMENT", f"{stars_paid} XTR until {dt}")
+    plan_label = f"1-Day Pass ({DAY_PASS_LIMIT} msgs/day)" if plan_type == "day" else f"Monthly Pass ({STAR_PASS_DAYS} days)"
+    await log_activity(
+        context,
+        update,
+        "STARS_PAYMENT_ACTIVATED",
+        f"ID: {uid} | Plan: {plan_label} | Stars: {stars_paid} XTR | Charge: {charge_id} | Until: {dt}",
+    )
     await update.message.reply_text(
-        f"Payment received ({stars_paid} Stars). {BRAND_NAME} pass active till {dt}."
+        f"Payment received ({stars_paid} Stars)!
+"
+        f"Plan: {plan_label}
+"
+        f"Active till: {dt}
+"
+        f"Aapka access turant activate ho gaya hai."
     )
 
 
@@ -769,8 +968,10 @@ async def character_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         profile = get_roleplay_profile(uid)
         cur_name = profile["name"] or "(default)"
         await update.message.reply_text(
-            f"Current: {profile['character']} | Name: {cur_name}\n"
-            f"Use: /character <role> [custom_name]\n"
+            f"Current: {profile['character']} | Name: {cur_name}
+"
+            f"Use: /character <role> [custom_name]
+"
             f"Roles: {names}"
         )
         return
@@ -796,7 +997,8 @@ async def name_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not raw:
         profile = get_roleplay_profile(uid)
         await update.message.reply_text(
-            f"Current name: {profile['name'] or '(default)'}\n"
+            f"Current name: {profile['name'] or '(default)'}
+"
             "Use: /name Priya (ya /name reset)"
         )
         return
@@ -858,21 +1060,17 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await query.answer()
     uid = query.from_user.id
+    username = query.from_user.username
     track_user(uid)
     data = query.data
-    if data == "stars:buy":
-        if is_owner_free(uid):
+    if data in {"stars:buy_day", "stars:buy_monthly", "stars:buy"}:
+        if is_owner_free(uid, username):
             await query.message.reply_text("Aapki ID free/owner list mein hai.")
             return
-        prices = [LabeledPrice(label=f"{BRAND_NAME} Monthly Pass ({STAR_PASS_DAYS} days)", amount=STARS_PRICE)]
-        await query.message.reply_invoice(
-            title=f"{BRAND_NAME} Monthly Access",
-            description=f"{STARS_PRICE} Stars se {STAR_PASS_DAYS} din unlimited access.",
-            payload=f"stars_pass:{uid}:{_current_month_key()}",
-            provider_token="",
-            currency="XTR",
-            prices=prices,
-        )
+        if data == "stars:buy_day":
+            await send_day_pass_invoice(query.message, uid)
+        else:
+            await send_monthly_pass_invoice(query.message, uid)
         return
     if data.startswith("mode:"):
         mode = data.split(":", 1)[1]
