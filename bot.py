@@ -504,55 +504,50 @@ def format_status_header(prefs: dict[str, object]) -> str:
 def _gemini_rest_generate(parts: list[dict], system_instruction: str = "") -> str | None:
     if not GEMINI_API_KEY:
         return None
-    models_to_try = [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
-    seen: set[str] = set()
+    model = (GEMINI_MODEL or "").removeprefix("models/").strip()
+    if not model:
+        model = "gemini-3.5-flash-lite"
 
-    for raw_model in models_to_try:
-        model = (raw_model or "").removeprefix("models/").strip()
-        if not model or model in seen:
-            continue
-        seen.add(model)
-
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={GEMINI_API_KEY}"
-        )
-        payload: dict[str, object] = {
-            "contents": [{"role": "user", "parts": parts}],
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={GEMINI_API_KEY}"
+    )
+    payload: dict[str, object] = {
+        "contents": [{"role": "user", "parts": parts}],
+    }
+    if system_instruction:
+        payload["systemInstruction"] = {
+            "parts": [{"text": system_instruction}]
         }
-        if system_instruction:
-            payload["systemInstruction"] = {
-                "parts": [{"text": system_instruction}]
-            }
 
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return None
+        content = candidates[0].get("content") or {}
+        out_parts = content.get("parts") or []
+        texts = [p.get("text", "") for p in out_parts if isinstance(p, dict)]
+        joined = "".join(texts).strip()
+        return joined or None
+    except urllib.error.HTTPError as exc:
+        body = ""
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            candidates = data.get("candidates") or []
-            if not candidates:
-                continue
-            content = candidates[0].get("content") or {}
-            out_parts = content.get("parts") or []
-            texts = [p.get("text", "") for p in out_parts if isinstance(p, dict)]
-            joined = "".join(texts).strip()
-            if joined:
-                return joined
-        except urllib.error.HTTPError as exc:
-            body = ""
-            try:
-                body = exc.read().decode("utf-8", errors="ignore")[:300]
-            except Exception:
-                pass
-            print(f"[gemini-rest] HTTP {exc.code} ({model}): {body}", flush=True)
-        except Exception as exc:
-            print(f"[gemini-rest] error ({model}): {exc}", flush=True)
-    return None
+            body = exc.read().decode("utf-8", errors="ignore")[:300]
+        except Exception:
+            pass
+        print(f"[gemini-rest] HTTP {exc.code} ({model}): {body}", flush=True)
+        return None
+    except Exception as exc:
+        print(f"[gemini-rest] error ({model}): {exc}", flush=True)
+        return None
 
 
 def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | None:
@@ -560,35 +555,30 @@ def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | Non
         print("[gemini] GEMINI_API_KEY missing", flush=True)
         return None
 
-    models_to_try = [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
-    seen: set[str] = set()
+    model = (GEMINI_MODEL or "").removeprefix("models/").strip()
+    if not model:
+        model = "gemini-3.5-flash-lite"
 
-    for raw_model in models_to_try:
-        model = (raw_model or "").removeprefix("models/").strip()
-        if not model or model in seen:
-            continue
-        seen.add(model)
+    try:
+        from google import genai  # type: ignore
+        from google.genai import types as gtypes  # type: ignore
 
-        try:
-            from google import genai  # type: ignore
-            from google.genai import types as gtypes  # type: ignore
-
-            client = genai.Client(api_key=GEMINI_API_KEY)
-            config = (
-                gtypes.GenerateContentConfig(system_instruction=system_instruction)
-                if system_instruction
-                else None
-            )
-            resp = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=config,
-            )
-            text = (getattr(resp, "text", None) or "").strip()
-            if text:
-                return text
-        except Exception as exc:
-            print(f"[gemini-sdk] text error ({model}): {exc}", flush=True)
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        config = (
+            gtypes.GenerateContentConfig(system_instruction=system_instruction)
+            if system_instruction
+            else None
+        )
+        resp = client.models.generate_content(
+            model=model,
+            contents=prompt,
+            config=config,
+        )
+        text = (getattr(resp, "text", None) or "").strip()
+        if text:
+            return text
+    except Exception as exc:
+        print(f"[gemini-sdk] text error ({model}): {exc}", flush=True)
 
     return _gemini_rest_generate(
         parts=[{"text": prompt}],
@@ -600,81 +590,77 @@ def generate_image_to_prompt(image_bytes: bytes, mime_type: str = "image/jpeg") 
     if not GEMINI_API_KEY:
         return "GEMINI_API_KEY set nahi hai."
 
+    model = (GEMINI_MODEL or "").removeprefix("models/").strip()
+    if not model:
+        model = "gemini-3.5-flash-lite"
+
     instruction = (
         "Describe this image as a detailed AI image-generation prompt "
         "(subject, pose, lighting, camera, colors, mood), then add a short Hinglish summary."
     )
 
-    models_to_try = [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
-    seen: set[str] = set()
     b64 = base64.b64encode(image_bytes).decode("ascii")
 
-    for raw_model in models_to_try:
-        model = (raw_model or "").removeprefix("models/").strip()
-        if not model or model in seen:
-            continue
-        seen.add(model)
+    try:
+        from google import genai  # type: ignore
+        from google.genai import types as gtypes  # type: ignore
 
-        try:
-            from google import genai  # type: ignore
-            from google.genai import types as gtypes  # type: ignore
-
-            client = genai.Client(api_key=GEMINI_API_KEY)
-            part = gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-            resp = client.models.generate_content(
-                model=model,
-                contents=[part, instruction],
-            )
-            text = (getattr(resp, "text", None) or "").strip()
-            if text:
-                return text
-        except Exception as exc:
-            print(f"[gemini-sdk] vision error ({model}): {exc}", flush=True)
-
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={GEMINI_API_KEY}"
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        part = gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+        resp = client.models.generate_content(
+            model=model,
+            contents=[part, instruction],
         )
-        payload = {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {"inlineData": {"mimeType": mime_type, "data": b64}},
-                        {"text": instruction},
-                    ],
-                }
-            ]
-        }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        text = (getattr(resp, "text", None) or "").strip()
+        if text:
+            return text
+    except Exception as exc:
+        print(f"[gemini-sdk] vision error ({model}): {exc}", flush=True)
+
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={GEMINI_API_KEY}"
+    )
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"inlineData": {"mimeType": mime_type, "data": b64}},
+                    {"text": instruction},
+                ],
+            }
+        ]
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if candidates:
+            parts = (candidates[0].get("content") or {}).get("parts") or []
+            joined = "".join(
+                p.get("text", "") for p in parts if isinstance(p, dict)
+            ).strip()
+            if joined:
+                return joined
+    except urllib.error.HTTPError as exc:
+        body = ""
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            candidates = data.get("candidates") or []
-            if candidates:
-                parts = (candidates[0].get("content") or {}).get("parts") or []
-                joined = "".join(
-                    p.get("text", "") for p in parts if isinstance(p, dict)
-                ).strip()
-                if joined:
-                    return joined
-        except urllib.error.HTTPError as exc:
-            body = ""
-            try:
-                body = exc.read().decode("utf-8", errors="ignore")[:250]
-            except Exception:
-                pass
-            print(
-                f"[gemini-rest] vision HTTP {exc.code} ({model}): {body}",
-                flush=True,
-            )
-        except Exception as exc:
-            print(f"[gemini-rest] vision error ({model}): {exc}", flush=True)
+            body = exc.read().decode("utf-8", errors="ignore")[:250]
+        except Exception:
+            pass
+        print(
+            f"[gemini-rest] vision HTTP {exc.code} ({model}): {body}",
+            flush=True,
+        )
+    except Exception as exc:
+        print(f"[gemini-rest] vision error ({model}): {exc}", flush=True)
 
     return (
         "Prompt generate nahi ho saka. "
