@@ -43,8 +43,15 @@ ADMIN_IDS: set[int] = {
     if x.strip().isdigit()
 }
 
-UPI_ID = (os.getenv("UPI_ID") or "your-upi@okaxis").strip()
-UPI_NAME = (os.getenv("UPI_NAME") or "Machis").strip()
+# Free VIP accounts (usernames normalized lowercase without '@')
+FREE_USERNAMES: set[str] = {
+    "basha061987",
+    "basha7002",
+} | {
+    u.strip().lstrip("@").lower()
+    for u in (os.getenv("FREE_USERNAMES") or "").split(",")
+    if u.strip()
+}
 
 DB_PATH = (
     os.getenv("BOT_DB_PATH")
@@ -53,13 +60,9 @@ DB_PATH = (
 ).strip()
 
 MAX_LINK_WARNINGS = 3
-FREE_DAILY_LIMIT = 15
-
-PLANS: dict[str, tuple[int, int, str]] = {
-    "pro30": (30, 99, "Pro (30 Days)"),
-    "group30": (30, 149, "Plus (30 Days)"),
-    "saver90": (90, 249, "Saver (90 Days)"),
-}
+FREE_DAILY_LIMIT = 50
+SUB_DAYS = 28
+STARS_PRICE = 10
 
 ROLE_BUTTONS: list[tuple[str, str]] = [
     ("brother", "Brother"),
@@ -114,7 +117,7 @@ user_prefs: dict[tuple[int, int], dict[str, object]] = defaultdict(
 
 
 # ---------------------------------------------------------------------------
-# SQLite Storage (Warnings, Subscriptions, Daily Usage)
+# SQLite Storage (Warnings, 28-Day Subscriptions, Daily Usage)
 # ---------------------------------------------------------------------------
 def init_db() -> None:
     with db_lock:
@@ -190,7 +193,7 @@ def reset_warning_count(chat_id: int, user_id: int) -> None:
             conn.close()
 
 
-def grant_subscription(user_id: int, plan_code: str, days: int) -> str:
+def grant_subscription(user_id: int, plan_code: str, days: int = SUB_DAYS) -> str:
     now = datetime.now(timezone.utc)
     with db_lock:
         conn = sqlite3.connect(DB_PATH)
@@ -226,8 +229,6 @@ def grant_subscription(user_id: int, plan_code: str, days: int) -> str:
 
 
 def get_active_subscription(user_id: int) -> tuple[str, datetime] | None:
-    if user_id in ADMIN_IDS:
-        return ("admin", datetime.now(timezone.utc) + timedelta(days=3650))
     now = datetime.now(timezone.utc)
     with db_lock:
         conn = sqlite3.connect(DB_PATH)
@@ -251,16 +252,28 @@ def get_active_subscription(user_id: int) -> tuple[str, datetime] | None:
             conn.close()
 
 
-def check_and_consume_quota(user_id: int) -> tuple[bool, int]:
-    if get_active_subscription(user_id) is not None:
+def is_vip_free_user(user) -> bool:
+    if not user:
+        return False
+    if user.id in ADMIN_IDS:
+        return True
+    uname = (getattr(user, "username", None) or "").strip().lstrip("@").lower()
+    return bool(uname and uname in FREE_USERNAMES)
+
+
+def check_and_consume_quota(user) -> tuple[bool, int]:
+    if is_vip_free_user(user):
         return (True, -1)
+    if get_active_subscription(user.id) is not None:
+        return (True, -1)
+
     day_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     with db_lock:
         conn = sqlite3.connect(DB_PATH)
         try:
             row = conn.execute(
                 "SELECT count FROM daily_usage WHERE user_id = ? AND day_key = ?",
-                (user_id, day_key),
+                (user.id, day_key),
             ).fetchone()
             current = int(row[0]) if row else 0
             if current >= FREE_DAILY_LIMIT:
@@ -273,7 +286,7 @@ def check_and_consume_quota(user_id: int) -> tuple[bool, int]:
                 ON CONFLICT(user_id, day_key)
                 DO UPDATE SET count = excluded.count
                 """,
-                (user_id, day_key, new_count),
+                (user.id, day_key, new_count),
             )
             conn.commit()
             return (True, FREE_DAILY_LIMIT - new_count)
@@ -282,7 +295,7 @@ def check_and_consume_quota(user_id: int) -> tuple[bool, int]:
 
 
 # ---------------------------------------------------------------------------
-# UI Layout (Matches Reference Screenshot Cleanly)
+# UI Layout (Clean ReplyKeyboard Without Security Icons)
 # ---------------------------------------------------------------------------
 def _tick(label: str, active: bool) -> str:
     clean = label.replace("[✓] ", "")
@@ -296,7 +309,6 @@ def build_menu_markup(prefs: dict[str, object]) -> types.ReplyKeyboardMarkup:
     awaiting_prompt = bool(prefs.get("awaiting_prompt_photo", False))
 
     kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=3)
-
     kb.row(
         types.KeyboardButton(_tick("Chat", mode == "chat")),
         types.KeyboardButton(_tick("Roleplay", mode == "roleplay")),
@@ -402,7 +414,7 @@ def generate_image_to_prompt(image_bytes: bytes, mime_type: str = "image/jpeg") 
 
 
 # ---------------------------------------------------------------------------
-# Internal Group Link Moderation (Silent Auto-Delete + 1st/2nd Warn + 3rd Ban)
+# Internal Group Link Moderation (No UI Icons)
 # ---------------------------------------------------------------------------
 def _is_allowed_url(url_or_text: str) -> bool:
     if not ALLOWED_DOMAINS:
@@ -480,7 +492,7 @@ def handle_group_link_moderation(message):
         try:
             bot.send_message(
                 chat_id,
-                f"⚠️ {mention} Warning {warnings}/{MAX_LINK_WARNINGS}: links allowed nahi hain.",
+                f"{mention} Warning {warnings}/{MAX_LINK_WARNINGS}: links allowed nahi hain.",
             )
         except Exception as exc:
             print(f"[moderation] warn failed in {chat_id}: {exc}")
@@ -490,15 +502,28 @@ def handle_group_link_moderation(message):
             reset_warning_count(chat_id, user_id)
             bot.send_message(
                 chat_id,
-                f"🚫 {mention} ko {MAX_LINK_WARNINGS} warnings ke baad group se remove kar diya gaya.",
+                f"{mention} ko {MAX_LINK_WARNINGS} warnings ke baad remove kar diya gaya.",
             )
         except Exception as exc:
             print(f"[moderation] ban failed in {chat_id}: {exc}")
 
 
 # ---------------------------------------------------------------------------
-# Commands & Billing
+# Commands & Telegram Stars 28-Day Unlock
 # ---------------------------------------------------------------------------
+def _send_stars_invoice(chat_id: int, target_user_id: int) -> None:
+    prices = [types.LabeledPrice(label="28 Days Access", amount=STARS_PRICE)]
+    bot.send_invoice(
+        chat_id=chat_id,
+        title="28 Days Pass",
+        description=f"ID {target_user_id} ke liye {SUB_DAYS} days unlock ({STARS_PRICE} Stars).",
+        invoice_payload=f"sub28:{target_user_id}",
+        provider_token="",
+        currency="XTR",
+        prices=prices,
+    )
+
+
 @bot.message_handler(commands=["start", "menu", "help"])
 def handle_start(message):
     key = (message.chat.id, message.from_user.id)
@@ -528,50 +553,68 @@ def handle_roleplay_cmd(message):
     )
 
 
-@bot.message_handler(commands=["buy", "plan"])
+@bot.message_handler(commands=["buy", "stars", "unlock_id"])
 def handle_buy(message):
-    lines = [
-        f"💳 {UPI_NAME} Plans",
-        f"UPI: {UPI_ID}",
-        "",
-    ]
-    for code, (days, price, label) in PLANS.items():
-        lines.append(f"• {code} — {label}: ₹{price}")
-    lines.append(f"\nID: {message.from_user.id} (UTR/screenshot admin ko bhejein)")
-    bot.reply_to(message, "\n".join(lines))
+    parts = (message.text or "").split()
+    target_uid = message.from_user.id
+    if len(parts) > 1 and parts[1].isdigit():
+        target_uid = int(parts[1])
+    _send_stars_invoice(message.chat.id, target_uid)
+
+
+@bot.pre_checkout_query_handler(func=lambda q: True)
+def handle_pre_checkout(query):
+    bot.answer_pre_checkout_query(query.id, ok=True)
+
+
+@bot.message_handler(content_types=["successful_payment"])
+def handle_successful_payment(message):
+    payload = message.successful_payment.invoice_payload or ""
+    target_uid = message.from_user.id
+    if payload.startswith("sub28:"):
+        part = payload.split(":", 1)[1]
+        if part.isdigit():
+            target_uid = int(part)
+    exp_iso = grant_subscription(target_uid, "stars28", SUB_DAYS)
+    bot.reply_to(
+        message,
+        f"ID {target_uid} unlock ho gayi ({SUB_DAYS} days). Expiry (UTC): {exp_iso}",
+    )
 
 
 @bot.message_handler(commands=["status"])
 def handle_status(message):
-    uid = message.from_user.id
-    sub = get_active_subscription(uid)
+    user = message.from_user
+    if is_vip_free_user(user):
+        bot.reply_to(message, "Free VIP account (unlimited).")
+        return
+    sub = get_active_subscription(user.id)
     if sub:
         plan_code, exp = sub
         bot.reply_to(
             message,
-            f"Plan: {plan_code}\nValid till (UTC): {exp.strftime('%Y-%m-%d %H:%M')}",
+            f"Active: {plan_code}\nExpires (UTC): {exp.strftime('%Y-%m-%d %H:%M')}",
         )
     else:
         bot.reply_to(
             message,
-            f"Free tier ({FREE_DAILY_LIMIT}/day). Upgrade: /buy",
+            f"Free limit: {FREE_DAILY_LIMIT}/day. 28-day pass ({STARS_PRICE} Stars): /buy",
         )
 
 
-@bot.message_handler(commands=["approve"])
-def handle_approve(message):
+@bot.message_handler(commands=["unlock"])
+def handle_admin_unlock(message):
     if message.from_user.id not in ADMIN_IDS:
         bot.reply_to(message, "Admin only.")
         return
     parts = (message.text or "").split()
-    if len(parts) < 3 or not parts[1].isdigit() or not parts[2].isdigit():
-        bot.reply_to(message, "Usage: /approve <user_id> <days> [plan_code]")
+    if len(parts) < 2 or not parts[1].isdigit():
+        bot.reply_to(message, "Usage: /unlock <user_id> [days]")
         return
     target_uid = int(parts[1])
-    days = int(parts[2])
-    plan_code = parts[3] if len(parts) > 3 else "pro30"
-    exp_iso = grant_subscription(target_uid, plan_code, days)
-    bot.reply_to(message, f"Approved {target_uid} ({plan_code}, {days}d) -> {exp_iso}")
+    days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else SUB_DAYS
+    exp_iso = grant_subscription(target_uid, "manual", days)
+    bot.reply_to(message, f"Unlocked {target_uid} for {days}d -> {exp_iso}")
 
 
 # ---------------------------------------------------------------------------
@@ -579,13 +622,16 @@ def handle_approve(message):
 # ---------------------------------------------------------------------------
 @bot.message_handler(content_types=["photo"])
 def handle_photo(message):
-    uid = message.from_user.id
-    allowed, _rem = check_and_consume_quota(uid)
+    user = message.from_user
+    allowed, _rem = check_and_consume_quota(user)
     if not allowed:
-        bot.reply_to(message, "Daily limit complete. /buy")
+        bot.reply_to(
+            message,
+            f"28-day pass expire ya {FREE_DAILY_LIMIT}/day limit full. /buy ({STARS_PRICE} Stars)",
+        )
         return
 
-    key = (message.chat.id, uid)
+    key = (message.chat.id, user.id)
     prefs = user_prefs[key]
     prefs["awaiting_prompt_photo"] = False
 
@@ -652,16 +698,19 @@ def handle_private_text(message):
     if not user_text:
         return
 
-    uid = message.from_user.id
-    key = (message.chat.id, uid)
+    user = message.from_user
+    key = (message.chat.id, user.id)
     prefs = user_prefs[key]
 
     if _try_handle_menu_button(message, prefs):
         return
 
-    allowed, remaining = check_and_consume_quota(uid)
+    allowed, remaining = check_and_consume_quota(user)
     if not allowed:
-        bot.reply_to(message, f"Daily limit ({FREE_DAILY_LIMIT}) complete. /buy")
+        bot.reply_to(
+            message,
+            f"Lock active: {FREE_DAILY_LIMIT}/day limit full ya pass expire. /buy ({STARS_PRICE} Stars)",
+        )
         return
 
     history = user_history[key]
@@ -731,7 +780,7 @@ def handle_private_text(message):
 
     user_history[key] = history[-12:]
 
-    if 0 <= remaining <= 2:
+    if 0 <= remaining <= 3:
         reply = f"{reply}\n\n(Remaining: {remaining} — /buy)"
 
     bot.reply_to(message, reply)
