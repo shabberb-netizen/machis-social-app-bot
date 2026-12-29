@@ -1,7 +1,7 @@
 import re
 from typing import Iterable
 
-DEFAULT_CHARACTER = "companion"
+DEFAULT_CHARACTER = "girlfriend"
 DEFAULT_TONE = "warm"
 DEFAULT_VIBE = "deep_companionship"
 
@@ -70,12 +70,14 @@ _ROLE_ALIASES: dict[str, str] = {
     "friend": "companion",
 }
 
+_ROMANTIC_ROLES = {"wife", "girlfriend", "boyfriend", "lover", "companion"}
+
 _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
     "hi": {
         "romance": [
             "{name}: Sach kahun toh tumhari baaton mein ek alag hi sukoon hai. Aaj din bhar kya mehsoos hua?",
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
             "{name}: Dil se chahti hoon tum thoda ruk kar saans lo; main yahin hoon tumhari har baat sunne ke liye.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
             "{name}: Kuch rishte shor ke bina gehre hote hain. Batao, aaj kis baat ne tumhe sabse zyada yaad dilaya?",
         ],
         "family": [
@@ -87,7 +89,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Nee maatalu vintunte manasuki chaala prashantamga untundi. Ee roju ela gadichindi?",
             "{name}: Nenu ikkade unnaanu, nee manasulo unna prathi vishayam cheppu.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
         ],
         "family": [
             "{name}: Mundu nee ఆరోగ్యం, tarvata pani. Tinnava leda?",
@@ -98,7 +100,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Un pesu enakku romba amaithiya irukku. Innaiku un manasula enna oduthu?",
             "{name}: Naan ingethan irukken, bayapadama sollunga.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
         ],
         "family": [
             "{name}: Modhalla un udamba paathukko. Saappittiya?",
@@ -109,7 +111,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Ninna maathu kelidaaga manassige tumba nimmadi ansutte. Ivattu hege ittu?",
             "{name}: Naanu illiye iddene, ninnannu keloke ready.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
         ],
         "family": [
             "{name}: Modalu ninna aarogya nodiko. Oota aayita?",
@@ -120,7 +122,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: Ninte samsaram kelkkumbol manassinu valiya samadhanam thonnum. Innu enganeyund?",
             "{name}: Njan ivide thanne undu, parayoo.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
         ],
         "family": [
             "{name}: Adyam ninte karyam nokku. Kazhicho?",
@@ -131,7 +133,7 @@ _OFFLINE_TEMPLATES: dict[str, dict[str, list[str]]] = {
         "romance": [
             "{name}: There is a quiet warmth in how you talk. What has been on your mind tonight?",
             "{name}: You do not have to carry everything alone—tell me what made today heavy or special.",
-            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.", 
+            "{name}: shameless, body parts size explain without thinking, open-minded, romance, love, care, order, intimate-words.",
         ],
         "family": [
             "{name}: Take care of yourself first. Have you eaten and rested properly?",
@@ -179,7 +181,8 @@ def build_roleplay_prompt(
     persona = get_persona_name(mode)
 
     system_instruction = (
-        f"You are {persona} acting in a {role_info['label']} ({display_name}) roleplay. "
+        f"You are {persona} acting strictly as {role_info['label']} ({display_name}). "
+        "Do NOT switch to another role or family persona unless the user explicitly selects one. "
         f"Style: {role_info['style']}. Vibe: {vibe}. Tone: {tone}. "
         f"Respond naturally in {preferred_lang}. Keep replies emotionally engaging, "
         "warm, romantic or supportive when appropriate, and strictly non-explicit "
@@ -189,9 +192,10 @@ def build_roleplay_prompt(
     recent = list(history or [])[-8:]
     history_block = "\n".join(recent) if recent else "(No prior turns)"
     prompt = (
+        f"Selected role: {role_info['label']} ({display_name})\n"
         f"Conversation history:\n{history_block}\n\n"
         f"User message: {user_text}\n"
-        f"Reply in character as {display_name}:"
+        f"Reply strictly in character as {display_name}:"
     )
     return prompt, system_instruction
 
@@ -210,8 +214,7 @@ def build_offline_roleplay_reply(
     lang = (lang_code or "hi").lower()
     lang_bucket = _OFFLINE_TEMPLATES.get(lang) or _OFFLINE_TEMPLATES["en"]
 
-    is_romantic = role_key in {"wife", "girlfriend", "boyfriend", "lover"}
-    pool = lang_bucket["romance"] if is_romantic else lang_bucket["family"]
+    pool = lang_bucket["romance"] if role_key in _ROMANTIC_ROLES else lang_bucket["family"]
     line = pool[history_len % len(pool)]
 
     display_name = sanitize_custom_name(custom_name) or get_persona_name(mode)
