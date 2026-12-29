@@ -1319,6 +1319,77 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(reply[:4000])
 
 
+async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(
+            f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
+        )
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+    if client is None:
+        await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
+        return
+
+    photos = update.message.photo
+    if not photos:
+        return
+
+    photo = photos[-1]  # highest resolution
+    tg_file = await photo.get_file()
+    buf = io.BytesIO()
+    await tg_file.download_to_memory(out=buf)
+    img_bytes = buf.getvalue()
+
+    caption = (update.message.caption or "").strip()
+    sys_inst = (
+        "You are an expert image-to-prompt builder. Describe the uploaded image "
+        "as one detailed, clear image generation prompt in plain English. "
+        "Include subject, clothing, lighting, camera angle, and mood. "
+        "Do not add headings, explanations, or markdown."
+    )
+    user_instruction = (
+        f"Convert this image into an image generation prompt. Extra user note: {caption}"
+        if caption
+        else "Convert this image into an image generation prompt."
+    )
+
+    async def _run_img_prompt():
+        return await asyncio.to_thread(
+            client.models.generate_content,
+            model=TEXT_MODEL,
+            contents=[
+                types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                user_instruction,
+            ],
+            config=types.GenerateContentConfig(
+                system_instruction=sys_inst + CLEAN_PLAIN_TEXT_RULE,
+                temperature=0.6,
+            ),
+        )
+
+    try:
+        resp = await asyncio.wait_for(
+            _run_with_action(update, ChatAction.TYPING, _run_img_prompt()),
+            timeout=GEMINI_TIMEOUT_SEC,
+        )
+        prompt_out = clean_text(resp.text or "")
+        if not prompt_out:
+            await update.message.reply_text("Image se prompt nahi ban paya, dubara bhejein.")
+            return
+        await log_activity(context, update, "IMAGE_TO_PROMPT", prompt_out)
+        await update.message.reply_text(f"Prompt: {prompt_out}"[:4000])
+    except asyncio.TimeoutError:
+        await update.message.reply_text("Thoda network slow hai... image dubara bhejein.")
+    except Exception as exc:
+        logger.error("Image-to-prompt error: %s", exc)
+        await update.message.reply_text("Image analyze karne mein dikkat aayi, thodi der baad try karein.")
+
+
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
@@ -1382,6 +1453,7 @@ def main():
     app.add_handler(MessageHandler(filters.VOICE, voice_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
     app.run_polling(drop_pending_updates=True)
+    app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
 
 
 if __name__ == "__main__":
