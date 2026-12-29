@@ -16,7 +16,9 @@ from roleplay import (
     resolve_character_key,
 )
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+BOT_TOKEN = (
+    os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or ""
+).strip()
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN environment variable set nahi hai.")
 
