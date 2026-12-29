@@ -35,7 +35,7 @@ if not BOT_TOKEN:
     )
 
 GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
-GEMINI_MODEL = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+GEMINI_MODEL = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 
 ADMIN_IDS: set[int] = {
     int(x.strip())
