@@ -1,1020 +1,1194 @@
-import base64
-import json
-import os
-import re
-import sqlite3
-import threading
-import urllib.error
-import urllib.request
+import asyncio
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
+import io
+import json
+import logging
+import os
+from pathlib import Path
+import re
 
-import telebot
-from telebot import types
+from google import genai
+from google.genai import types
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LabeledPrice,
+    Update,
+)
+from telegram.constants import ChatAction
+from telegram.error import Conflict, InvalidToken
+from telegram.ext import (
+    ApplicationBuilder,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    PreCheckoutQueryHandler,
+    filters,
+)
 
+from prompt_engine import PromptEngine
 from roleplay import (
     DEFAULT_CHARACTER,
-    DEFAULT_TONE,
-    build_offline_roleplay_reply,
+    DEFAULT_VIBE,
     build_roleplay_prompt,
     clean_roleplay_reply,
-    get_persona_name,
+    get_character_config,
+    get_character_gender,
+    list_characters,
+    looks_robotic,
     resolve_character_key,
     sanitize_custom_name,
 )
 
-# ---------------------------------------------------------------------------
-# Environment & Config
-# ---------------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR)))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
+LANG_STATE_FILE = DATA_DIR / "user_languages.json"
+USERS_FILE = DATA_DIR / "known_users.json"
+ROLEPLAY_STATE_FILE = DATA_DIR / "roleplay_profiles.json"
+USAGE_STATE_FILE = DATA_DIR / "usage_stars.json"
+CODES_FILE = BASE_DIR / "prompt_codes.json"
+FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
+
+BRAND_NAME = "Machis"
+LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
+
+# --- Quota & Telegram Stars Config ---
+FREE_MONTHLY_LIMIT = int(os.getenv("FREE_MONTHLY_LIMIT", "50"))
+STARS_PRICE = int(os.getenv("STARS_PRICE", "20"))  # 15 ya 20 Stars (Railway env se badal sakte hain)
+STAR_PASS_DAYS = int(os.getenv("STAR_PASS_DAYS", "30"))
+
+def _parse_owner_ids() -> set[int]:
+    raw = os.getenv("OWNER_IDS", "").strip()
+    ids: set[int] = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if part.isdigit():
+            ids.add(int(part))
+    return ids
+
+OWNER_IDS: set[int] = _parse_owner_ids()
+
+VOICE_MAP_FEMALE = {
+    "hi": "hi-IN-SwaraNeural",
+    "hinglish": "hi-IN-SwaraNeural",
+    "te": "te-IN-ShrutiNeural",
+    "ta": "ta-IN-PallaviNeural",
+    "kn": "kn-IN-SapnaNeural",
+    "ml": "ml-IN-SobhanaNeural",
+    "en": "en-IN-NeerjaNeural",
+    "auto": "hi-IN-SwaraNeural",
+}
+VOICE_MAP_MALE = {
+    "hi": "hi-IN-MadhurNeural",
+    "hinglish": "hi-IN-MadhurNeural",
+    "te": "te-IN-MohanNeural",
+    "ta": "ta-IN-ValluvarNeural",
+    "kn": "kn-IN-GaganNeural",
+    "ml": "ml-IN-MidhunNeural",
+    "en": "en-IN-PrabhatNeural",
+    "auto": "hi-IN-MadhurNeural",
+}
+SUPPORTED_LANGUAGES = {
+    "hi": "Hindi (हिंदी)",
+    "te": "Telugu (తెలుగు)",
+    "ta": "Tamil (தமிழ்)",
+    "kn": "Kannada (ಕನ್ನಡ)",
+    "ml": "Malayalam (മലയാളം)",
+    "en": "English",
+    "hinglish": "Hinglish",
+    "auto": "Auto (Indian languages)",
+}
+
+logging.basicConfig(
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    level=logging.INFO,
+)
+logger = logging.getLogger("machis_bot")
+
 BOT_TOKEN = (
-    os.getenv("BOT_TOKEN")
-    or os.getenv("TELEGRAM_BOT_TOKEN")
-    or ""
+    os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("BOT_TOKEN") or ""
 ).strip()
-if not BOT_TOKEN:
-    raise RuntimeError(
-        "BOT_TOKEN ya TELEGRAM_BOT_TOKEN environment variable set nahi hai."
-    )
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-GEMINI_API_KEY = (
-    os.getenv("GEMINI_API_KEY")
-    or os.getenv("GOOGLE_API_KEY")
-    or ""
-).strip()
-GEMINI_MODEL = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
+try:
+    from model import get_model_config
+    _cfg = get_model_config()
+    TEXT_MODEL = _cfg["text_model"]
+    IMAGE_MODEL = _cfg["image_model"]
+except Exception:
+    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+    IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
 
-ADMIN_IDS: set[int] = {
-    int(x.strip())
-    for x in (os.getenv("ADMIN_IDS") or "").split(",")
-    if x.strip().isdigit()
-}
-
-FREE_USERNAMES: set[str] = {
-    "basha061987",
-    "basha7002",
-    "naru203400",
-} | {
-    u.strip().lstrip("@").lower()
-    for u in (os.getenv("FREE_USERNAMES") or "").split(",")
-    if u.strip()
-}
-
-DB_PATH = (
-    os.getenv("BOT_DB_PATH")
-    or os.getenv("WARNINGS_DB_PATH")
-    or "bot_data.db"
-).strip()
-
-MAX_LINK_WARNINGS = 3
-FREE_DAILY_LIMIT = 50
-SUB_DAYS = 28
-STARS_PRICE = 10
-
-ROLE_BUTTONS: list[tuple[str, str]] = [
-    ("brother", "Brother"),
-    ("sister", "Sister"),
-    ("father", "Father"),
-    ("mother", "Mother"),
-    ("aunty", "Aunty"),
-    ("bhabi", "Bhabi"),
-    ("wife", "Wife"),
-    ("girlfriend", "Girlfriend"),
-    ("boyfriend", "Boyfriend"),
-    ("lover", "Lover"),
-    ("companion", "Companion"),
-]
-
-LANG_BUTTONS: list[tuple[str, str, str]] = [
-    ("hi", "हिंदी", "Hindi (हिंदी)"),
-    ("te", "తెలుగు", "Telugu (తెలుగు)"),
-    ("ta", "தமிழ்", "Tamil (தமிழ்)"),
-    ("kn", "ಕನ್ನಡ", "Kannada (ಕನ್ನಡ)"),
-    ("ml", "മലയാളം", "Malayalam (മലയാളം)"),
-    ("en", "English", "English"),
-]
-
-LINK_REGEX = re.compile(
-    r"(https?://|www\.|t\.me/|telegram\.me/|discord\.gg/|bit\.ly/|tinyurl\.com/)",
-    re.IGNORECASE,
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+CLEAN_PLAIN_TEXT_RULE = (
+    " Output plain text only. Never use **, ***, ###, ---, or > blockquotes."
 )
-DOMAIN_REGEX = re.compile(
-    r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s]*)?\b",
-    re.IGNORECASE,
-)
-ALLOWED_DOMAINS: set[str] = {
-    d.strip().lower()
-    for d in (os.getenv("ALLOWED_DOMAINS") or "").split(",")
-    if d.strip()
-}
-
-bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
-db_lock = threading.Lock()
-
-user_history: dict[tuple[int, int], list[str]] = defaultdict(list)
-user_prefs: dict[tuple[int, int], dict[str, object]] = {}
+GEMINI_TIMEOUT_SEC = 25.0
+prompt_engine = PromptEngine(CODES_FILE if CODES_FILE.exists() else FALLBACK_CODES_FILE)
 
 
-def _default_prefs() -> dict[str, object]:
+def _current_month_key() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
+def _now_ts() -> int:
+    return int(datetime.now(timezone.utc).timestamp())
+
+
+def is_bot_updating() -> bool:
+    env_flag = os.getenv("BOT_UPDATING", "").strip().lower() in {"1", "true", "yes", "on"}
+    return env_flag or MAINTENANCE_FILE.exists()
+
+
+def _load_json_dict(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        raw = path.read_text(encoding="utf-8-sig").strip()
+        if not raw:
+            return {}
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_json_dict(path: Path, data: dict) -> None:
+    try:
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("Failed saving %s: %s", path.name, exc)
+
+
+def _load_user_langs() -> dict[str, str]:
+    return _load_json_dict(LANG_STATE_FILE)
+
+
+def _save_user_lang(user_id: int, lang_code: str) -> None:
+    state = _load_user_langs()
+    state[str(user_id)] = lang_code
+    _save_json_dict(LANG_STATE_FILE, state)
+
+
+def get_user_lang(user_id: int) -> str:
+    lang = _load_user_langs().get(str(user_id), "hi")
+    return lang if lang in SUPPORTED_LANGUAGES else "hi"
+
+
+def _load_known_users() -> set[int]:
+    if not USERS_FILE.exists():
+        return set()
+    try:
+        data = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return {int(x) for x in data}
+    except Exception:
+        pass
+    return set()
+
+
+def track_user(uid: int) -> int:
+    users = _load_known_users()
+    users.add(int(uid))
+    try:
+        USERS_FILE.write_text(json.dumps(sorted(users)), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("Failed to save known users: %s", exc)
+    return len(users)
+
+
+def _load_roleplay_profiles() -> dict[str, dict[str, str]]:
+    return _load_json_dict(ROLEPLAY_STATE_FILE)
+
+
+def get_roleplay_profile(uid: int) -> dict[str, str]:
+    prof = _load_roleplay_profiles().get(str(uid), {})
+    if not isinstance(prof, dict):
+        prof = {}
+    char_key = resolve_character_key(prof.get("character") or DEFAULT_CHARACTER)
+    custom_name = sanitize_custom_name(prof.get("name"))
+    return {"character": char_key, "name": custom_name}
+
+
+def save_roleplay_profile(
+    uid: int, character: str | None = None, name: str | None = None
+) -> dict[str, str]:
+    all_profiles = _load_roleplay_profiles()
+    current = get_roleplay_profile(uid)
+    if character is not None:
+        current["character"] = resolve_character_key(character)
+    if name is not None:
+        current["name"] = sanitize_custom_name(name)
+    all_profiles[str(uid)] = current
+    _save_json_dict(ROLEPLAY_STATE_FILE, all_profiles)
+    return current
+
+
+# --- Usage & Stars Quota ---
+USAGE_LOCK = asyncio.Lock()
+
+
+def _get_user_usage_record(data: dict, uid: int) -> dict:
+    key = str(uid)
+    rec = data.get(key)
+    if not isinstance(rec, dict):
+        rec = {}
+    month = _current_month_key()
+    if rec.get("month") != month:
+        rec["month"] = month
+        rec["count"] = 0
+    rec.setdefault("count", 0)
+    rec.setdefault("paid_until", 0)
+    rec.setdefault("stars_paid_total", 0)
+    data[key] = rec
+    return rec
+
+
+def is_owner_free(uid: int) -> bool:
+    return int(uid) in OWNER_IDS
+
+
+def get_quota_status(uid: int) -> dict:
+    if is_owner_free(uid):
+        return {
+            "unlimited": True,
+            "paid_active": True,
+            "used": 0,
+            "limit": FREE_MONTHLY_LIMIT,
+            "remaining": 999999,
+            "paid_until": 0,
+        }
+    data = _load_json_dict(USAGE_STATE_FILE)
+    rec = _get_user_usage_record(data, uid)
+    now = _now_ts()
+    paid_until = int(rec.get("paid_until") or 0)
+    paid_active = paid_until > now
+    used = int(rec.get("count") or 0)
+    remaining = max(0, FREE_MONTHLY_LIMIT - used)
     return {
-        "mode": "roleplay",
-        "character": resolve_character_key(DEFAULT_CHARACTER),
-        "custom_name": "",
-        "tone": DEFAULT_TONE,
-        "lang": "te",
-        "awaiting_prompt_photo": False,
+        "unlimited": False,
+        "paid_active": paid_active,
+        "used": used,
+        "limit": FREE_MONTHLY_LIMIT,
+        "remaining": remaining,
+        "paid_until": paid_until,
     }
 
 
-# ---------------------------------------------------------------------------
-# Safe roleplay.py wrappers (handles lang / language signature mismatch)
-# ---------------------------------------------------------------------------
-def _make_system_prompt(
-    mode: str,
-    character_key: str,
-    custom_name: str,
-    lang_code: str,
-    history: list[str],
-) -> str:
-    try:
-        return build_roleplay_prompt(
-            mode=mode,
-            character_key=character_key,
-            custom_name=custom_name,
-            lang=lang_code,
-            history=history,
-        )
-    except TypeError:
-        try:
-            return build_roleplay_prompt(
-                mode=mode,
-                character_key=character_key,
-                custom_name=custom_name,
-                language=lang_code,
-                history=history,
-            )
-        except TypeError:
-            role_label = custom_name or character_key
-            recent = "\n".join(history[-6:])
-            return (
-                f"Mode: {mode}. Role: {role_label}. Language code: {lang_code}. "
-                f"Reply naturally in that language.\n{recent}"
-            )
-
-
-def _make_offline_reply(
-    user_text: str,
-    character_key: str,
-    custom_name: str,
-    lang_code: str,
-) -> str:
-    try:
-        return build_offline_roleplay_reply(
-            user_text=user_text,
-            character_key=character_key,
-            custom_name=custom_name,
-            lang=lang_code,
-        )
-    except TypeError:
-        try:
-            return build_offline_roleplay_reply(
-                user_text=user_text,
-                character_key=character_key,
-                custom_name=custom_name,
-                language=lang_code,
-            )
-        except TypeError:
-            role_label = custom_name or character_key
-            return f"{role_label}: Main abhi sun raha hoon — '{user_text}'"
-
-
-# ---------------------------------------------------------------------------
-# SQLite Storage (Warnings, Subscriptions, Daily Usage, User Settings)
-# ---------------------------------------------------------------------------
-def init_db() -> None:
-    db_dir = os.path.dirname(DB_PATH)
-    if db_dir:
-        os.makedirs(db_dir, exist_ok=True)
-
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS link_warnings (
-                    chat_id INTEGER NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    warnings INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (chat_id, user_id)
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS subscriptions (
-                    user_id INTEGER PRIMARY KEY,
-                    plan_code TEXT NOT NULL,
-                    expires_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS daily_usage (
-                    user_id INTEGER NOT NULL,
-                    day_key TEXT NOT NULL,
-                    count INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (user_id, day_key)
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS user_settings (
-                    chat_id INTEGER NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    mode TEXT NOT NULL DEFAULT 'roleplay',
-                    character_key TEXT NOT NULL DEFAULT 'girlfriend',
-                    custom_name TEXT NOT NULL DEFAULT '',
-                    lang TEXT NOT NULL DEFAULT 'te',
-                    PRIMARY KEY (chat_id, user_id)
-                )
-                """
-            )
-            conn.commit()
-        finally:
-            conn.close()
-
-
-def get_prefs(chat_id: int, user_id: int) -> dict[str, object]:
-    key = (chat_id, user_id)
-    if key in user_prefs:
-        return user_prefs[key]
-
-    prefs = _default_prefs()
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            row = conn.execute(
-                """
-                SELECT mode, character_key, custom_name, lang
-                FROM user_settings
-                WHERE chat_id = ? AND user_id = ?
-                """,
-                (chat_id, user_id),
-            ).fetchone()
-            if row:
-                prefs["mode"] = row[0] if row[0] in ("chat", "roleplay") else "roleplay"
-                prefs["character"] = resolve_character_key(row[1])
-                prefs["custom_name"] = sanitize_custom_name(row[2])
-                prefs["lang"] = row[3] or "te"
-        finally:
-            conn.close()
-
-    user_prefs[key] = prefs
-    return prefs
-
-
-def save_prefs(chat_id: int, user_id: int, prefs: dict[str, object]) -> None:
-    user_prefs[(chat_id, user_id)] = prefs
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            conn.execute(
-                """
-                INSERT INTO user_settings (chat_id, user_id, mode, character_key, custom_name, lang)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(chat_id, user_id)
-                DO UPDATE SET
-                    mode = excluded.mode,
-                    character_key = excluded.character_key,
-                    custom_name = excluded.custom_name,
-                    lang = excluded.lang
-                """,
-                (
-                    chat_id,
-                    user_id,
-                    str(prefs.get("mode", "roleplay")),
-                    str(prefs.get("character", DEFAULT_CHARACTER)),
-                    str(prefs.get("custom_name", "")),
-                    str(prefs.get("lang", "te")),
-                ),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-
-
-def increment_warning_count(chat_id: int, user_id: int) -> int:
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            conn.execute(
-                """
-                INSERT INTO link_warnings (chat_id, user_id, warnings)
-                VALUES (?, ?, 1)
-                ON CONFLICT(chat_id, user_id)
-                DO UPDATE SET warnings = warnings + 1
-                """,
-                (chat_id, user_id),
-            )
-            conn.commit()
-            row = conn.execute(
-                "SELECT warnings FROM link_warnings WHERE chat_id = ? AND user_id = ?",
-                (chat_id, user_id),
-            ).fetchone()
-            return int(row[0]) if row else 1
-        finally:
-            conn.close()
-
-
-def reset_warning_count(chat_id: int, user_id: int) -> None:
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            conn.execute(
-                "DELETE FROM link_warnings WHERE chat_id = ? AND user_id = ?",
-                (chat_id, user_id),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-
-
-def grant_subscription(user_id: int, plan_code: str, days: int = SUB_DAYS) -> str:
-    now = datetime.now(timezone.utc)
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            row = conn.execute(
-                "SELECT expires_at FROM subscriptions WHERE user_id = ?",
-                (user_id,),
-            ).fetchone()
-            base_time = now
-            if row:
-                try:
-                    existing = datetime.fromisoformat(row[0])
-                    if existing.tzinfo is None:
-                        existing = existing.replace(tzinfo=timezone.utc)
-                    if existing > now:
-                        base_time = existing
-                except ValueError:
-                    pass
-            new_expiry = (base_time + timedelta(days=days)).isoformat()
-            conn.execute(
-                """
-                INSERT INTO subscriptions (user_id, plan_code, expires_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT(user_id)
-                DO UPDATE SET plan_code = excluded.plan_code, expires_at = excluded.expires_at
-                """,
-                (user_id, plan_code, new_expiry),
-            )
-            conn.commit()
-            return new_expiry
-        finally:
-            conn.close()
-
-
-def get_active_subscription(user_id: int) -> tuple[str, datetime] | None:
-    now = datetime.now(timezone.utc)
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            row = conn.execute(
-                "SELECT plan_code, expires_at FROM subscriptions WHERE user_id = ?",
-                (user_id,),
-            ).fetchone()
-            if not row:
-                return None
-            try:
-                exp = datetime.fromisoformat(row[1])
-            except ValueError:
-                return None
-            if exp.tzinfo is None:
-                exp = exp.replace(tzinfo=timezone.utc)
-            if exp > now:
-                return (row[0], exp)
-            return None
-        finally:
-            conn.close()
-
-
-def is_vip_free_user(user) -> bool:
-    if not user:
-        return False
-    if user.id in ADMIN_IDS:
-        return True
-    uname = (getattr(user, "username", None) or "").strip().lstrip("@").lower()
-    return bool(uname and uname in FREE_USERNAMES)
-
-
-def check_and_consume_quota(user) -> tuple[bool, int]:
-    if is_vip_free_user(user):
-        return (True, -1)
-    if get_active_subscription(user.id) is not None:
-        return (True, -1)
-
-    day_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    with db_lock:
-        conn = sqlite3.connect(DB_PATH)
-        try:
-            row = conn.execute(
-                "SELECT count FROM daily_usage WHERE user_id = ? AND day_key = ?",
-                (user.id, day_key),
-            ).fetchone()
-            current = int(row[0]) if row else 0
-            if current >= FREE_DAILY_LIMIT:
-                return (False, 0)
-            new_count = current + 1
-            conn.execute(
-                """
-                INSERT INTO daily_usage (user_id, day_key, count)
-                VALUES (?, ?, ?)
-                ON CONFLICT(user_id, day_key)
-                DO UPDATE SET count = excluded.count
-                """,
-                (user.id, day_key, new_count),
-            )
-            conn.commit()
-            return (True, FREE_DAILY_LIMIT - new_count)
-        finally:
-            conn.close()
-
-
-# ---------------------------------------------------------------------------
-# UI Layout (Clean ReplyKeyboard)
-# ---------------------------------------------------------------------------
-def _tick(label: str, active: bool) -> str:
-    clean = label.replace("[✓] ", "")
-    return f"[✓] {clean}" if active else clean
-
-
-def build_menu_markup(prefs: dict[str, object]) -> types.ReplyKeyboardMarkup:
-    mode = str(prefs.get("mode", "roleplay"))
-    role_key = str(prefs.get("character", DEFAULT_CHARACTER))
-    lang_code = str(prefs.get("lang", "te"))
-    awaiting_prompt = bool(prefs.get("awaiting_prompt_photo", False))
-
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=3)
-    kb.row(
-        types.KeyboardButton(_tick("Chat", mode == "chat")),
-        types.KeyboardButton(_tick("Roleplay", mode == "roleplay")),
-        types.KeyboardButton(_tick("Prompt", awaiting_prompt)),
-    )
-
-    role_btns = [
-        types.KeyboardButton(_tick(label, role_key == key))
-        for key, label in ROLE_BUTTONS
-        if key != "companion"
-    ]
-    for i in range(0, len(role_btns), 3):
-        kb.row(*role_btns[i : i + 3])
-    kb.row(types.KeyboardButton(_tick("Companion", role_key == "companion")))
-
-    lang_btns = [
-        types.KeyboardButton(_tick(label, lang_code == code))
-        for code, label, _full in LANG_BUTTONS
-    ]
-    for i in range(0, len(lang_btns), 3):
-        kb.row(*lang_btns[i : i + 3])
-
-    return kb
-
-
-def format_status_header(prefs: dict[str, object]) -> str:
-    mode = str(prefs.get("mode", "roleplay"))
-    role_key = str(prefs.get("character", DEFAULT_CHARACTER))
-    custom_name = str(prefs.get("custom_name", "")).strip()
-    lang_code = str(prefs.get("lang", "te"))
-
-    role_display = custom_name or role_key.title()
-    lang_map = {code: full for code, _short, full in LANG_BUTTONS}
-    lang_label = lang_map.get(lang_code, "Telugu (తెలుగు)")
-    brand = get_persona_name(mode)
-
-    return (
-        f"{brand} | Mode: {mode} | Role: {role_key} ({role_display}) | "
-        f"Language: {lang_label}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Gemini AI (SDK + REST Fallback for Text & Image-to-Prompt)
-# ---------------------------------------------------------------------------
-def _gemini_rest_generate(parts: list[dict], system_instruction: str = "") -> str | None:
-    if not GEMINI_API_KEY:
-        return None
-    model = (GEMINI_MODEL or "").removeprefix("models/").strip()
-    if not model:
-        model = "gemini-3.5-flash-lite"
-
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={GEMINI_API_KEY}"
-    )
-    payload: dict[str, object] = {
-        "contents": [{"role": "user", "parts": parts}],
-    }
-    if system_instruction:
-        payload["systemInstruction"] = {
-            "parts": [{"text": system_instruction}]
+async def check_and_consume_quota(uid: int) -> tuple[bool, dict]:
+    if is_owner_free(uid):
+        return True, get_quota_status(uid)
+    async with USAGE_LOCK:
+        data = _load_json_dict(USAGE_STATE_FILE)
+        rec = _get_user_usage_record(data, uid)
+        now = _now_ts()
+        paid_until = int(rec.get("paid_until") or 0)
+        if paid_until > now:
+            rec["count"] = int(rec.get("count") or 0) + 1
+            _save_json_dict(USAGE_STATE_FILE, data)
+            return True, {
+                "unlimited": False,
+                "paid_active": True,
+                "used": rec["count"],
+                "limit": FREE_MONTHLY_LIMIT,
+                "remaining": max(0, FREE_MONTHLY_LIMIT - rec["count"]),
+                "paid_until": paid_until,
+            }
+        used = int(rec.get("count") or 0)
+        if used < FREE_MONTHLY_LIMIT:
+            rec["count"] = used + 1
+            _save_json_dict(USAGE_STATE_FILE, data)
+            return True, {
+                "unlimited": False,
+                "paid_active": False,
+                "used": rec["count"],
+                "limit": FREE_MONTHLY_LIMIT,
+                "remaining": max(0, FREE_MONTHLY_LIMIT - rec["count"]),
+                "paid_until": paid_until,
+            }
+        return False, {
+            "unlimited": False,
+            "paid_active": False,
+            "used": used,
+            "limit": FREE_MONTHLY_LIMIT,
+            "remaining": 0,
+            "paid_until": paid_until,
         }
 
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        candidates = data.get("candidates") or []
-        if not candidates:
-            return None
-        content = candidates[0].get("content") or {}
-        out_parts = content.get("parts") or []
-        texts = [p.get("text", "") for p in out_parts if isinstance(p, dict)]
-        joined = "".join(texts).strip()
-        return joined or None
-    except urllib.error.HTTPError as exc:
-        body = ""
-        try:
-            body = exc.read().decode("utf-8", errors="ignore")[:300]
-        except Exception:
-            pass
-        print(f"[gemini-rest] HTTP {exc.code} ({model}): {body}", flush=True)
-        return None
-    except Exception as exc:
-        print(f"[gemini-rest] error ({model}): {exc}", flush=True)
-        return None
+
+async def grant_stars_pass(uid: int, stars_amount: int) -> int:
+    async with USAGE_LOCK:
+        data = _load_json_dict(USAGE_STATE_FILE)
+        rec = _get_user_usage_record(data, uid)
+        now = _now_ts()
+        current_until = int(rec.get("paid_until") or 0)
+        base = current_until if current_until > now else now
+        new_until = base + (STAR_PASS_DAYS * 86400)
+        rec["paid_until"] = new_until
+        rec["stars_paid_total"] = int(rec.get("stars_paid_total") or 0) + int(stars_amount)
+        _save_json_dict(USAGE_STATE_FILE, data)
+        return new_until
 
 
-def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | None:
-    if not GEMINI_API_KEY:
-        print("[gemini] GEMINI_API_KEY missing", flush=True)
-        return None
-
-    model = (GEMINI_MODEL or "").removeprefix("models/").strip()
-    if not model:
-        model = "gemini-3.5-flash-lite"
-
-    try:
-        from google import genai  # type: ignore
-        from google.genai import types as gtypes  # type: ignore
-
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        config = (
-            gtypes.GenerateContentConfig(system_instruction=system_instruction)
-            if system_instruction
-            else None
-        )
-        resp = client.models.generate_content(
-            model=model,
-            contents=prompt,
-            config=config,
-        )
-        text = (getattr(resp, "text", None) or "").strip()
-        if text:
-            return text
-    except Exception as exc:
-        print(f"[gemini-sdk] text error ({model}): {exc}", flush=True)
-
-    return _gemini_rest_generate(
-        parts=[{"text": prompt}],
-        system_instruction=system_instruction,
-    )
-
-
-def generate_image_to_prompt(image_bytes: bytes, mime_type: str = "image/jpeg") -> str:
-    if not GEMINI_API_KEY:
-        return "GEMINI_API_KEY set nahi hai."
-
-    model = (GEMINI_MODEL or "").removeprefix("models/").strip()
-    if not model:
-        model = "gemini-3.5-flash-lite"
-
-    instruction = (
-        "Describe this image as a detailed AI image-generation prompt "
-        "(subject, pose, lighting, camera, colors, mood), then add a short Hinglish summary."
-    )
-
-    b64 = base64.b64encode(image_bytes).decode("ascii")
-
-    try:
-        from google import genai  # type: ignore
-        from google.genai import types as gtypes  # type: ignore
-
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        part = gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-        resp = client.models.generate_content(
-            model=model,
-            contents=[part, instruction],
-        )
-        text = (getattr(resp, "text", None) or "").strip()
-        if text:
-            return text
-    except Exception as exc:
-        print(f"[gemini-sdk] vision error ({model}): {exc}", flush=True)
-
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={GEMINI_API_KEY}"
-    )
-    payload = {
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    {"inlineData": {"mimeType": mime_type, "data": b64}},
-                    {"text": instruction},
-                ],
-            }
-        ]
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        candidates = data.get("candidates") or []
-        if candidates:
-            parts = (candidates[0].get("content") or {}).get("parts") or []
-            joined = "".join(
-                p.get("text", "") for p in parts if isinstance(p, dict)
-            ).strip()
-            if joined:
-                return joined
-    except urllib.error.HTTPError as exc:
-        body = ""
-        try:
-            body = exc.read().decode("utf-8", errors="ignore")[:250]
-        except Exception:
-            pass
-        print(
-            f"[gemini-rest] vision HTTP {exc.code} ({model}): {body}",
-            flush=True,
-        )
-    except Exception as exc:
-        print(f"[gemini-rest] vision error ({model}): {exc}", flush=True)
-
-    return (
-        "Prompt generate nahi ho saka. "
-        "Railway logs mein [gemini-rest] vision HTTP check karein."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Internal Group Link Moderation
-# ---------------------------------------------------------------------------
-def _is_allowed_url(url_or_text: str) -> bool:
-    if not ALLOWED_DOMAINS:
-        return False
-    low = url_or_text.lower()
-    return any(domain in low for domain in ALLOWED_DOMAINS)
-
-
-def has_unwanted_link(message) -> bool:
-    text = message.text or message.caption or ""
-    entities = (message.entities or []) + (message.caption_entities or [])
-
-    for entity in entities:
-        if entity.type == "url":
-            raw_url = text[entity.offset : entity.offset + entity.length]
-            if not _is_allowed_url(raw_url):
-                return True
-        elif entity.type == "text_link" and entity.url:
-            if not _is_allowed_url(entity.url):
-                return True
-
-    for match in LINK_REGEX.finditer(text):
-        if not _is_allowed_url(text[match.start() :]):
-            return True
-
-    for match in DOMAIN_REGEX.finditer(text):
-        candidate = match.group(0)
-        if "@" in text[max(0, match.start() - 1) : match.start() + 1]:
-            continue
-        if not _is_allowed_url(candidate):
-            return True
-
-    return False
-
-
-def is_group_admin(chat_id: int, user_id: int) -> bool:
-    if user_id in ADMIN_IDS:
-        return True
-    try:
-        member = bot.get_chat_member(chat_id, user_id)
-        return member.status in ("administrator", "creator")
-    except Exception:
-        return False
-
-
-def format_user_mention(user) -> str:
-    if getattr(user, "username", None):
-        return f"@{user.username}"
-    return (getattr(user, "first_name", None) or "User").strip()
-
-
-@bot.message_handler(
-    func=lambda m: m.chat.type in ("group", "supergroup") and has_unwanted_link(m),
-    content_types=["text", "photo", "video", "document", "animation", "audio", "voice"],
-)
-def handle_group_link_moderation(message):
-    user = message.from_user
-    if not user:
+async def send_stars_invoice(update: Update, uid: int) -> None:
+    if not update.message:
         return
-
-    chat_id = message.chat.id
-    user_id = user.id
-    if is_group_admin(chat_id, user_id):
-        return
-
-    try:
-        bot.delete_message(chat_id, message.message_id)
-    except Exception as exc:
-        print(f"[moderation] delete failed in {chat_id}: {exc}", flush=True)
-
-    warnings = increment_warning_count(chat_id, user_id)
-    mention = format_user_mention(user)
-
-    if warnings < MAX_LINK_WARNINGS:
-        try:
-            bot.send_message(
-                chat_id,
-                f"{mention} Warning {warnings}/{MAX_LINK_WARNINGS}: links allowed nahi hain.",
-            )
-        except Exception as exc:
-            print(f"[moderation] warn failed in {chat_id}: {exc}", flush=True)
-    else:
-        try:
-            bot.ban_chat_member(chat_id, user_id)
-            reset_warning_count(chat_id, user_id)
-            bot.send_message(
-                chat_id,
-                f"{mention} ko {MAX_LINK_WARNINGS} warnings ke baad remove kar diya gaya.",
-            )
-        except Exception as exc:
-            print(f"[moderation] ban failed in {chat_id}: {exc}", flush=True)
-
-
-# ---------------------------------------------------------------------------
-# Commands & Telegram Stars 28-Day Unlock
-# ---------------------------------------------------------------------------
-def _send_stars_invoice(chat_id: int, target_user_id: int) -> None:
-    prices = [types.LabeledPrice(label="28 Days Access", amount=STARS_PRICE)]
-    bot.send_invoice(
-        chat_id=chat_id,
-        title="28 Days Pass",
-        description=f"ID {target_user_id} ke liye {SUB_DAYS} days unlock ({STARS_PRICE} Stars).",
-        invoice_payload=f"sub28:{target_user_id}",
-        provider_token="",
+    prices = [LabeledPrice(label=f"{BRAND_NAME} Monthly Pass ({STAR_PASS_DAYS} days)", amount=STARS_PRICE)]
+    await update.message.send_invoice(
+        title=f"{BRAND_NAME} Monthly Access",
+        description=(
+            f"Aapki monthly {FREE_MONTHLY_LIMIT} free limit khatam ho gayi hai. "
+            f"{STARS_PRICE} Telegram Stars se {STAR_PASS_DAYS} din unlimited chat, roleplay, voice aur image unlock karein."
+        ),
+        payload=f"stars_pass:{uid}:{_current_month_key()}",
+        provider_token="",  # Telegram Stars ke liye empty string zaroori hai
         currency="XTR",
         prices=prices,
     )
 
 
-@bot.message_handler(commands=["start", "menu", "help"])
-def handle_start(message):
-    user = message.from_user
+# --- User State ---
+USER_MODE: dict[int, str] = {}
+USER_VIBE: dict[int, str] = {}
+USER_TONE: dict[int, str] = {}
+ROLEPLAY_HIST: dict[int, list[str]] = {}
+USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+async def log_activity(
+    context: ContextTypes.DEFAULT_TYPE,
+    update: Update,
+    action: str,
+    detail: str = "",
+) -> None:
+    if not LOG_CHAT_ID:
+        return
+    user = update.effective_user
     if not user:
         return
-    prefs = get_prefs(message.chat.id, user.id)
-    bot.send_message(
-        message.chat.id,
-        format_status_header(prefs),
-        reply_markup=build_menu_markup(prefs),
+    uid = user.id
+    username = f"@{user.username}" if user.username else "NoUsername"
+    name = (user.first_name or "").strip()
+    mode = USER_MODE.get(uid, "chat")
+    chat_type = update.effective_chat.type if update.effective_chat else "unknown"
+    msg = (
+        f"User: {name} ({username})\n"
+        f"ID: {uid} | Chat: {chat_type} | Mode: {mode}\n"
+        f"Action: {action}\n"
+        f"Text: {detail[:500]}"
     )
-
-
-@bot.message_handler(commands=["roleplay", "rp"])
-def handle_roleplay_cmd(message):
-    user = message.from_user
-    if not user:
-        return
-    parts = (message.text or "").split(maxsplit=2)
-    prefs = get_prefs(message.chat.id, user.id)
-    prefs["mode"] = "roleplay"
-    prefs["awaiting_prompt_photo"] = False
-    if len(parts) > 1:
-        prefs["character"] = resolve_character_key(parts[1])
-    if len(parts) > 2:
-        prefs["custom_name"] = sanitize_custom_name(parts[2])
-    save_prefs(message.chat.id, user.id, prefs)
-    bot.send_message(
-        message.chat.id,
-        format_status_header(prefs),
-        reply_markup=build_menu_markup(prefs),
-    )
-
-
-@bot.message_handler(commands=["buy", "stars", "unlock_id"])
-def handle_buy(message):
-    user = message.from_user
-    if not user:
-        return
-    parts = (message.text or "").split()
-    target_user_id = user.id
-    if len(parts) > 1:
-        raw_id = parts[1].strip()
-        if raw_id.isdigit():
-            target_user_id = int(raw_id)
-        else:
-            bot.reply_to(message, "Usage: /unlock_id <numeric_user_id>")
-            return
-    _send_stars_invoice(message.chat.id, target_user_id)
-
-
-@bot.message_handler(commands=["status"])
-def handle_status(message):
-    user = message.from_user
-    if not user:
-        return
-    prefs = get_prefs(message.chat.id, user.id)
-    sub = get_active_subscription(user.id)
-    if is_vip_free_user(user):
-        plan_text = "VIP / Admin (Unlimited)"
-    elif sub:
-        plan_text = f"{sub[0]} (till {sub[1].strftime('%Y-%m-%d')})"
-    else:
-        plan_text = f"Free ({FREE_DAILY_LIMIT}/day)"
-
-    bot.send_message(
-        message.chat.id,
-        f"{format_status_header(prefs)}\nPlan: {plan_text}",
-        reply_markup=build_menu_markup(prefs),
-    )
-
-
-@bot.pre_checkout_query_handler(func=lambda q: True)
-def handle_pre_checkout(pre_checkout_query):
-    bot.answer_pre_checkout_query(pre_checkout_query.id, ok=True)
-
-
-@bot.message_handler(content_types=["successful_payment"])
-def handle_successful_payment(message):
-    user = message.from_user
-    if not user:
-        return
-    payment = message.successful_payment
-    payload = (payment.invoice_payload or "").strip()
-    target_id = user.id
-    if payload.startswith("sub28:"):
-        raw = payload.split(":", 1)[1].strip()
-        if raw.isdigit():
-            target_id = int(raw)
-
-    expiry = grant_subscription(target_id, "stars_28d", SUB_DAYS)
-    bot.send_message(
-        message.chat.id,
-        f"Payment received! ID {target_id} ka {SUB_DAYS}-day pass active hai (expiry: {expiry[:10]}).",
-    )
-
-
-# ---------------------------------------------------------------------------
-# Photo -> Prompt Handler
-# ---------------------------------------------------------------------------
-@bot.message_handler(content_types=["photo"])
-def handle_photo(message):
-    user = message.from_user
-    if not user:
-        return
-
-    prefs = get_prefs(message.chat.id, user.id)
-    allowed, _rem = check_and_consume_quota(user)
-    if not allowed:
-        bot.reply_to(message, "Aaj ki free limit khatam ho gayi. /buy use karein.")
-        return
-
     try:
-        photo = message.photo[-1]
-        file_info = bot.get_file(photo.file_id)
-        img_bytes = bot.download_file(file_info.file_path)
+        await context.bot.send_message(chat_id=int(LOG_CHAT_ID), text=msg)
     except Exception as exc:
-        print(f"[photo] download failed: {exc}", flush=True)
-        bot.reply_to(message, "Photo download nahi ho saki, dobara bhejein.")
-        return
-
-    prefs["awaiting_prompt_photo"] = False
-    save_prefs(message.chat.id, user.id, prefs)
-
-    bot.send_chat_action(message.chat.id, "typing")
-    result = generate_image_to_prompt(img_bytes, "image/jpeg")
-    bot.reply_to(message, result, reply_markup=build_menu_markup(prefs))
+        logger.warning("Log send failed: %s", exc)
 
 
-# ---------------------------------------------------------------------------
-# ReplyKeyboard Buttons & Text Chat / Roleplay
-# ---------------------------------------------------------------------------
-ROLE_LABEL_TO_KEY = {label.lower(): key for key, label in ROLE_BUTTONS}
-LANG_LABEL_TO_CODE = {short.lower(): code for code, short, _full in LANG_BUTTONS}
+async def _text_to_voice_bytes(text: str, lang_code: str, gender: str = "female") -> bytes | None:
+    try:
+        import edge_tts
+    except ImportError:
+        return None
+    voice_map = VOICE_MAP_MALE if gender == "male" else VOICE_MAP_FEMALE
+    voice = voice_map.get(lang_code, "hi-IN-SwaraNeural")
+    buf = io.BytesIO()
+    try:
+        communicate = edge_tts.Communicate(text[:600], voice=voice)
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                buf.write(chunk["data"])
+        data = buf.getvalue()
+        return data if data else None
+    except Exception as exc:
+        logger.warning("TTS failed (%s): %s", voice, exc)
+        return None
 
 
-def _strip_tick(text: str) -> str:
-    return text.replace("[✓] ", "").strip()
+def sanitize_brand_text(text: str) -> str:
+    replacements = [
+        ("as an AI", f"as {BRAND_NAME}"),
+        ("AI assistant", f"{BRAND_NAME} assistant"),
+        ("Google AI", BRAND_NAME),
+        ("Gemini AI", BRAND_NAME),
+        ("Ruby", BRAND_NAME),
+    ]
+    out = text or ""
+    for old, new in replacements:
+        out = re.sub(re.escape(old), new, out, flags=re.IGNORECASE)
+    return out
 
 
-@bot.message_handler(func=lambda m: bool(m.text), content_types=["text"])
-def handle_text(message):
-    user = message.from_user
-    if not user:
-        return
+def build_gemini_system_instruction(mode: str, lang_code: str) -> str:
+    lang_label = SUPPORTED_LANGUAGES.get(lang_code, "Hindi (हिंदी)")
+    base = (
+        f"Your name is {BRAND_NAME}. Never call yourself an AI, bot, or model. "
+        f"Always reply naturally in {lang_label}."
+    )
+    if mode == "roleplay":
+        return f"{base} Stay in character for conversational roleplay while keeping responses grounded."
+    return f"{base} Be helpful, clear, and concise for chat and prompt guidance."
 
-    raw_text = (message.text or "").strip()
-    clean_text = _strip_tick(raw_text)
-    low = clean_text.lower()
 
-    prefs = get_prefs(message.chat.id, user.id)
+def reload_codes() -> dict[str, str]:
+    return prompt_engine.reload()
 
-    # Menu toggles
-    if low == "chat":
-        prefs["mode"] = "chat"
-        prefs["awaiting_prompt_photo"] = False
-        save_prefs(message.chat.id, user.id, prefs)
-        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-        return
 
-    if low == "roleplay":
-        prefs["mode"] = "roleplay"
-        prefs["awaiting_prompt_photo"] = False
-        save_prefs(message.chat.id, user.id, prefs)
-        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-        return
+def clean_text(text: str) -> str:
+    text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
+    text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
+    text = text.replace("**", "").replace("__", "")
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return sanitize_brand_text(text).strip()
 
-    if low == "prompt":
-        prefs["awaiting_prompt_photo"] = True
-        save_prefs(message.chat.id, user.id, prefs)
-        bot.send_message(
-            message.chat.id,
-            "Ek photo bhejein, main uska AI prompt bana dunga.",
-            reply_markup=build_menu_markup(prefs),
-        )
-        return
 
-    if low in ROLE_LABEL_TO_KEY:
-        prefs["mode"] = "roleplay"
-        prefs["character"] = ROLE_LABEL_TO_KEY[low]
-        prefs["awaiting_prompt_photo"] = False
-        save_prefs(message.chat.id, user.id, prefs)
-        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-        return
+def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
+    mode = USER_MODE.get(uid, "chat")
+    lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    active_char = profile["character"]
 
-    if low in LANG_LABEL_TO_CODE:
-        prefs["lang"] = LANG_LABEL_TO_CODE[low]
-        save_prefs(message.chat.id, user.id, prefs)
-        bot.send_message(message.chat.id, format_status_header(prefs), reply_markup=build_menu_markup(prefs))
-        return
+    def m_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if mode == key else text
 
-    # Quota check
-    allowed, _rem = check_and_consume_quota(user)
-    if not allowed:
-        bot.reply_to(message, "Aaj ki free limit khatam ho gayi. /buy use karein.")
-        return
+    def l_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if lang == key else text
 
-    history_key = (message.chat.id, user.id)
-    history = user_history[history_key]
-    history.append(f"User: {clean_text}")
-    user_history[history_key] = history[-10:]
+    def c_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if active_char == key else text
 
-    mode = str(prefs.get("mode", "roleplay"))
-    char_key = str(prefs.get("character", DEFAULT_CHARACTER))
-    custom_name = str(prefs.get("custom_name", ""))
-    lang_code = str(prefs.get("lang", "te"))
-
-    system_prompt = _make_system_prompt(
-        mode=mode,
-        character_key=char_key,
-        custom_name=custom_name,
-        lang_code=lang_code,
-        history=history,
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(m_label("chat", "Chat"), callback_data="mode:chat"),
+                InlineKeyboardButton(m_label("roleplay", "Roleplay"), callback_data="mode:roleplay"),
+                InlineKeyboardButton(m_label("prompt", "Prompt"), callback_data="mode:prompt"),
+            ],
+            [
+                InlineKeyboardButton(c_label("brother", "Brother"), callback_data="char:brother"),
+                InlineKeyboardButton(c_label("sister", "Sister"), callback_data="char:sister"),
+                InlineKeyboardButton(c_label("father", "Father"), callback_data="char:father"),
+            ],
+            [
+                InlineKeyboardButton(c_label("mother", "Mother"), callback_data="char:mother"),
+                InlineKeyboardButton(c_label("bhabi", "Bhabi"), callback_data="char:bhabi"),
+                InlineKeyboardButton(c_label("wife", "Wife"), callback_data="char:wife"),
+            ],
+            [
+                InlineKeyboardButton(c_label("girlfriend", "Girlfriend"), callback_data="char:girlfriend"),
+                InlineKeyboardButton(c_label("boyfriend", "Boyfriend"), callback_data="char:boyfriend"),
+                InlineKeyboardButton(c_label("lover", "Lover"), callback_data="char:lover"),
+            ],
+            [
+                InlineKeyboardButton(c_label("companion", "Companion"), callback_data="char:companion"),
+                InlineKeyboardButton(f"Buy Pass ({STARS_PRICE}★)", callback_data="stars:buy"),
+            ],
+            [
+                InlineKeyboardButton(l_label("hi", "हिंदी"), callback_data="lang:hi"),
+                InlineKeyboardButton(l_label("te", "తెలుగు"), callback_data="lang:te"),
+                InlineKeyboardButton(l_label("ta", "தமிழ்"), callback_data="lang:ta"),
+            ],
+            [
+                InlineKeyboardButton(l_label("kn", "ಕನ್ನಡ"), callback_data="lang:kn"),
+                InlineKeyboardButton(l_label("ml", "മലയാളം"), callback_data="lang:ml"),
+                InlineKeyboardButton(l_label("en", "English"), callback_data="lang:en"),
+            ],
+        ]
     )
 
-    bot.send_chat_action(message.chat.id, "typing")
-    reply = generate_gemini_text(clean_text, system_instruction=system_prompt)
-    if not reply:
-        reply = _make_offline_reply(
-            user_text=clean_text,
+
+async def _run_with_action(update: Update, action: ChatAction, coro):
+    if not update.message or not update.effective_chat:
+        return await coro
+    chat_id = update.effective_chat.id
+    stop_event = asyncio.Event()
+
+    async def _action_loop():
+        while not stop_event.is_set():
+            try:
+                await update.get_bot().send_chat_action(chat_id=chat_id, action=action)
+            except Exception:
+                pass
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=4.0)
+            except asyncio.TimeoutError:
+                pass
+
+    task = asyncio.create_task(_action_loop())
+    try:
+        return await coro
+    finally:
+        stop_event.set()
+        await task
+
+
+def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str:
+    if client is None:
+        return "GEMINI_API_KEY missing hai Railway Variables mein."
+    try:
+        resp = client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_inst + CLEAN_PLAIN_TEXT_RULE,
+                temperature=temperature,
+            ),
+        )
+        return clean_text(resp.text or "") or f"Hmm, {BRAND_NAME} ko ek second do... phir se bolo?"
+    except Exception as exc:
+        logger.error("Gemini error: %s", exc)
+        return f"Connection mein thodi dikkat aayi: {exc}"
+
+
+async def generate_gemini_reply(
+    system_instruction: str,
+    user_text: str,
+    update: Update | None = None,
+    temperature: float = 0.85,
+) -> str:
+    coro = asyncio.to_thread(_ask_gemini, user_text, system_instruction, temperature)
+    try:
+        if update is not None:
+            return await asyncio.wait_for(
+                _run_with_action(update, ChatAction.TYPING, coro),
+                timeout=GEMINI_TIMEOUT_SEC,
+            )
+        return await asyncio.wait_for(coro, timeout=GEMINI_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        logger.warning("Gemini timeout after %ss", GEMINI_TIMEOUT_SEC)
+        return "Thoda network slow hai... ek baar phir bhejo?"
+
+
+def _generate_image_bytes(final_prompt: str) -> bytes | None:
+    if client is None:
+        return None
+    res = client.models.generate_images(
+        model=IMAGE_MODEL,
+        prompt=final_prompt,
+        config=types.GenerateImagesConfig(number_of_images=1),
+    )
+    if res.generated_images:
+        return res.generated_images[0].image.image_bytes
+    return None
+
+
+async def _ensure_quota_or_invoice(update: Update, uid: int) -> bool:
+    allowed, _ = await check_and_consume_quota(uid)
+    if allowed:
+        return True
+    await send_stars_invoice(update, uid)
+    return False
+
+
+async def _send_chat_reply(update: Update, uid: int, text: str):
+    if not update.message:
+        return
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+    lang_code = get_user_lang(uid)
+    sys_inst = build_gemini_system_instruction("chat", lang_code)
+    reply = await generate_gemini_reply(sys_inst, text, update=update, temperature=0.65)
+    await update.message.reply_text(reply[:4000])
+
+
+async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
+    if not update.message:
+        return
+    cleaned = " ".join((raw_text or "").strip().split())
+    if not cleaned:
+        await update.message.reply_text("Example: /prompt net saree golden hour")
+        return
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+    mixed_base, matched_keys = prompt_engine.build_text_prompt(cleaned)
+    mixed_input = mixed_base or cleaned
+    logger.info("PROMPT_DEBUG uid=%s keys=%s mixed_len=%s", uid, matched_keys, len(mixed_input))
+    sys_inst = (
+        "You are an image prompt builder. Combine the user's text and preset hints "
+        "into one rich, clear photography/image generation prompt in plain English. "
+        "Do not add explanations, headings, or markdown."
+    )
+    user_payload = (
+        f"User input: {cleaned}\n"
+        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
+        f"Combined base: {mixed_input}"
+    )
+    final_prompt = await generate_gemini_reply(
+        sys_inst, user_payload, update=update, temperature=0.7
+    )
+    if matched_keys:
+        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
+    else:
+        reply = f"Prompt: {final_prompt}"
+    await update.message.reply_text(reply[:4000])
+
+
+async def _send_roleplay_reply(update: Update, uid: int, text: str):
+    if not update.message:
+        return
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+    async with USER_LOCKS[uid]:
+        profile = get_roleplay_profile(uid)
+        char_key = profile["character"]
+        custom_name = profile["name"]
+        char_label = get_character_config(char_key)["label"]
+        display_name = custom_name or char_label
+        vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
+        tone = USER_TONE.get(uid, "romantic")
+        lang_code = get_user_lang(uid)
+        hist = ROLEPLAY_HIST.get(uid, [])[-4:]
+        prompt, system_inst = build_roleplay_prompt(
+            user_text=text,
+            history=hist,
+            persona_name=BRAND_NAME,
+            vibe=vibe,
+            tone=tone,
+            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
             character_key=char_key,
             custom_name=custom_name,
-            lang_code=lang_code,
         )
+        system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
+        raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
+        reply = sanitize_brand_text(
+            clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+        )
+        if looks_robotic(reply) and "network slow" not in reply.lower():
+            retry_prompt = f"Reply as {display_name} ({char_label}) in 1-2 short lines. User: {text}"
+            retry_raw = await generate_gemini_reply(system_inst, retry_prompt, update=update, temperature=0.9)
+            cleaned_retry = sanitize_brand_text(
+                clean_roleplay_reply(retry_raw, BRAND_NAME, custom_name=custom_name)
+            )
+            reply = (
+                f"Main {display_name} hoon... yahin hoon. Batao kya chal raha hai?"
+                if looks_robotic(cleaned_retry)
+                else cleaned_retry
+            )
+        hist.append(f"User: {text}")
+        hist.append(f"{display_name}: {reply}")
+        ROLEPLAY_HIST[uid] = hist[-6:]
+        await update.message.reply_text(reply[:4000])
 
-    reply = clean_roleplay_reply(reply)
-    history.append(f"Assistant: {reply}")
-    user_history[history_key] = history[-10:]
 
-    bot.reply_to(message, reply, reply_markup=build_menu_markup(prefs))
+# --- Commands ---
+async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    await log_activity(context, update, "/start")
+    USER_MODE.setdefault(uid, "chat")
+    await update.message.reply_text(
+        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
+        "/options - Mode, Character & Language buttons\n"
+        "/stars - Check free monthly limit & Stars pass\n"
+        "/buy - Buy monthly pass with Telegram Stars\n"
+        "/character <role> [name] - Select roleplay character\n"
+        "/name <custom_name> - Set custom character name\n"
+        "/chat <msg> - Normal chat\n"
+        "/roleplay <msg> - Roleplay (voice notes supported)\n"
+        "/prompt <text> - Text prompt expansion\n"
+        "/lang - Language menu\n"
+        "/vibe <deep|romantic|care|flirty|bold>\n"
+        "/reloadcodes - Reload presets\n"
+        "/img <prompt> - Image\n"
+        "/stats - Known users count\n"
+        "/repair on|off - Maintenance mode\n"
+        "/reset - Reset memory",
+        reply_markup=build_options_keyboard(uid),
+    )
 
 
-# ---------------------------------------------------------------------------
-# Entrypoint
-# ---------------------------------------------------------------------------
+async def stars_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    st = get_quota_status(uid)
+    if st["unlimited"]:
+        await update.message.reply_text(f"{BRAND_NAME}: Owner/Free account (Unlimited).")
+        return
+    if st["paid_active"]:
+        dt = datetime.fromtimestamp(st["paid_until"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        await update.message.reply_text(f"{BRAND_NAME} Stars Pass ACTIVE till {dt}.")
+        return
+    await update.message.reply_text(
+        f"Monthly Free Limit: {st['used']}/{st['limit']} used ({st['remaining']} remaining).\n"
+        f"Pass Price: {STARS_PRICE} Stars for {STAR_PASS_DAYS} days. Use /buy to unlock."
+    )
+
+
+async def buy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    if is_owner_free(uid):
+        await update.message.reply_text("Aapki ID free/owner list mein hai, payment ki zaroorat nahi.")
+        return
+    await send_stars_invoice(update, uid)
+
+
+async def precheckout_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.pre_checkout_query
+    if not query:
+        return
+    if query.invoice_payload.startswith("stars_pass:") and query.currency == "XTR":
+        await query.answer(ok=True)
+    else:
+        await query.answer(ok=False, error_message="Invalid payment payload.")
+
+
+async def successful_payment_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or not update.message.successful_payment:
+        return
+    uid = update.effective_user.id
+    payment = update.message.successful_payment
+    stars_paid = int(payment.total_amount or STARS_PRICE)
+    new_until = await grant_stars_pass(uid, stars_paid)
+    dt = datetime.fromtimestamp(new_until, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    await log_activity(context, update, "STARS_PAYMENT", f"{stars_paid} XTR until {dt}")
+    await update.message.reply_text(
+        f"Payment received ({stars_paid} Stars). {BRAND_NAME} pass active till {dt}."
+    )
+
+
+async def character_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    args = context.args or []
+    if not args:
+        names = ", ".join(key for key, _ in list_characters())
+        profile = get_roleplay_profile(uid)
+        cur_name = profile["name"] or "(default)"
+        await update.message.reply_text(
+            f"Current: {profile['character']} | Name: {cur_name}\n"
+            f"Use: /character <role> [custom_name]\n"
+            f"Roles: {names}"
+        )
+        return
+    raw_role = args[0].lower()
+    resolved = resolve_character_key(raw_role)
+    custom_name = sanitize_custom_name(" ".join(args[1:])) if len(args) > 1 else None
+    profile = save_roleplay_profile(uid, character=resolved, name=custom_name)
+    USER_MODE[uid] = "roleplay"
+    ROLEPLAY_HIST[uid] = []
+    label = get_character_config(profile["character"])["label"]
+    display = profile["name"] or label
+    await update.message.reply_text(
+        f"{BRAND_NAME} roleplay set: {label} ({display}). Mode: roleplay ON."
+    )
+
+
+async def name_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    raw = " ".join(context.args or []).strip()
+    if not raw:
+        profile = get_roleplay_profile(uid)
+        await update.message.reply_text(
+            f"Current name: {profile['name'] or '(default)'}\n"
+            "Use: /name Priya (ya /name reset)"
+        )
+        return
+    if raw.lower() in {"reset", "default", "clear"}:
+        profile = save_roleplay_profile(uid, name="")
+        await update.message.reply_text(f"Custom name reset. Role: {profile['character']}")
+        return
+    cleaned = sanitize_custom_name(raw)
+    if not cleaned:
+        await update.message.reply_text("Valid naam likhein, jaise: /name Priya")
+        return
+    profile = save_roleplay_profile(uid, name=cleaned)
+    USER_MODE[uid] = "roleplay"
+    await update.message.reply_text(
+        f"Name set: {profile['name']} (Role: {profile['character']})"
+    )
+
+
+async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    total = len(_load_known_users())
+    await update.message.reply_text(f"{BRAND_NAME} tracked users: {total}")
+
+
+async def options_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    mode = USER_MODE.get(uid, "chat")
+    lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    display_name = profile["name"] or get_character_config(profile["character"])["label"]
+    await update.message.reply_text(
+        f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
+        f"Language: {SUPPORTED_LANGUAGES[lang]}",
+        reply_markup=build_options_keyboard(uid),
+    )
+
+
+async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    arg = (" ".join(context.args)).strip().lower()
+    if arg in SUPPORTED_LANGUAGES:
+        _save_user_lang(uid, arg)
+        await update.message.reply_text(f"{BRAND_NAME} language set: {SUPPORTED_LANGUAGES[arg]}")
+        return
+    await update.message.reply_text(
+        f"{BRAND_NAME} ki language chunein:",
+        reply_markup=build_options_keyboard(uid),
+    )
+
+
+async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.data or not query.from_user:
+        return
+    await query.answer()
+    uid = query.from_user.id
+    track_user(uid)
+    data = query.data
+    if data == "stars:buy":
+        if is_owner_free(uid):
+            await query.message.reply_text("Aapki ID free/owner list mein hai.")
+            return
+        prices = [LabeledPrice(label=f"{BRAND_NAME} Monthly Pass ({STAR_PASS_DAYS} days)", amount=STARS_PRICE)]
+        await query.message.reply_invoice(
+            title=f"{BRAND_NAME} Monthly Access",
+            description=f"{STARS_PRICE} Stars se {STAR_PASS_DAYS} din unlimited access.",
+            payload=f"stars_pass:{uid}:{_current_month_key()}",
+            provider_token="",
+            currency="XTR",
+            prices=prices,
+        )
+        return
+    if data.startswith("mode:"):
+        mode = data.split(":", 1)[1]
+        if mode in {"chat", "roleplay", "prompt"}:
+            USER_MODE[uid] = mode
+    elif data.startswith("char:"):
+        char_key = data.split(":", 1)[1]
+        save_roleplay_profile(uid, character=char_key)
+        USER_MODE[uid] = "roleplay"
+        ROLEPLAY_HIST[uid] = []
+    elif data.startswith("lang:"):
+        lang = data.split(":", 1)[1]
+        if lang in SUPPORTED_LANGUAGES:
+            _save_user_lang(uid, lang)
+    mode = USER_MODE.get(uid, "chat")
+    lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    display_name = profile["name"] or get_character_config(profile["character"])["label"]
+    try:
+        await query.edit_message_text(
+            f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
+            f"Language: {SUPPORTED_LANGUAGES[lang]}",
+            reply_markup=build_options_keyboard(uid),
+        )
+    except Exception:
+        pass
+
+
+async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    USER_MODE[uid] = "chat"
+    text = " ".join(context.args).strip()
+    if not text:
+        await update.message.reply_text(f"{BRAND_NAME} chat mode ON.")
+        return
+    await _send_chat_reply(update, uid, text)
+
+
+async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    USER_MODE[uid] = "prompt"
+    raw = " ".join(context.args).strip()
+    await log_activity(context, update, "/prompt", raw)
+    if not raw:
+        await update.message.reply_text("Prompt mode ON. Example: /prompt net saree golden hour")
+        return
+    await _send_prompt_builder_reply(update, uid, raw)
+
+
+async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    USER_MODE[uid] = "roleplay"
+    text = " ".join(context.args).strip()
+    if not text:
+        await update.message.reply_text(f"{BRAND_NAME} roleplay mode ON.")
+        return
+    await _send_roleplay_reply(update, uid, text)
+
+
+async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    raw = " ".join(context.args).strip()
+    if not raw:
+        await update.message.reply_text("Use: /vibe deep | romantic | care | flirty | bold")
+        return
+    key = raw.lower()
+    if key in {"deep", "romantic", "care", "flirty", "bold"}:
+        USER_TONE[uid] = key
+        USER_VIBE[uid] = DEFAULT_VIBE
+    else:
+        USER_VIBE[uid] = raw
+    USER_MODE[uid] = "roleplay"
+    ROLEPLAY_HIST[uid] = []
+    await update.message.reply_text(f"{BRAND_NAME} mood set: {raw}")
+
+
+async def reloadcodes_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    codes = reload_codes()
+    await update.message.reply_text(f"{BRAND_NAME}: {len(codes)} prompt presets reloaded.")
+
+
+async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    arg = (context.args[0].lower() if context.args else "").strip()
+    if arg in {"on", "repair", "updating"}:
+        MAINTENANCE_FILE.write_text("updating", encoding="utf-8")
+        await update.message.reply_text(f"{BRAND_NAME} repair/updating mode ON.")
+    elif arg in {"off", "live"}:
+        if MAINTENANCE_FILE.exists():
+            MAINTENANCE_FILE.unlink()
+        await update.message.reply_text(f"{BRAND_NAME} is live again.")
+    else:
+        status = "ON (repair/updating)" if is_bot_updating() else "OFF (live)"
+        await update.message.reply_text(f"Status: {status}. Use /repair on or /repair off")
+
+
+async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    raw_prompt = " ".join(context.args).strip()
+    await log_activity(context, update, "/img", raw_prompt)
+    if not raw_prompt:
+        await update.message.reply_text("Example: /img net saree golden hour")
+        return
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+    final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
+    final_prompt = final_prompt or raw_prompt
+    try:
+        img_bytes = await _run_with_action(
+            update,
+            ChatAction.UPLOAD_PHOTO,
+            asyncio.to_thread(_generate_image_bytes, final_prompt),
+        )
+        if img_bytes:
+            bio = io.BytesIO(img_bytes)
+            bio.name = "output.jpg"
+            await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
+            return
+        await update.message.reply_text("Image generate nahi ho saki.")
+    except Exception as exc:
+        logger.error("Image error: %s", exc)
+        await update.message.reply_text(f"Image Error: {exc}")
+
+
+async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    ROLEPLAY_HIST[uid] = []
+    USER_MODE[uid] = "chat"
+    await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
+
+
+async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    if USER_MODE.get(uid, "chat") != "roleplay":
+        await update.message.reply_text(
+            "Voice sirf roleplay mode mein chalega. Pehle /roleplay ya /options se Roleplay chunein."
+        )
+        return
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+    if client is None:
+        await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
+        return
+    voice = update.message.voice
+    if not voice:
+        return
+    async with USER_LOCKS[uid]:
+        tg_file = await voice.get_file()
+        buf = io.BytesIO()
+        await tg_file.download_to_memory(out=buf)
+        audio_bytes = buf.getvalue()
+        mime_type = voice.mime_type or "audio/ogg"
+        profile = get_roleplay_profile(uid)
+        char_key = profile["character"]
+        custom_name = profile["name"]
+        char_label = get_character_config(char_key)["label"]
+        display_name = custom_name or char_label
+        lang_code = get_user_lang(uid)
+        sys_inst = build_gemini_system_instruction("roleplay", lang_code)
+        vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
+        tone = USER_TONE.get(uid, "romantic")
+        hist = ROLEPLAY_HIST.get(uid, [])[-4:]
+        _, rp_sys = build_roleplay_prompt(
+            user_text="(voice message)",
+            history=hist,
+            persona_name=BRAND_NAME,
+            vibe=vibe,
+            tone=tone,
+            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
+            character_key=char_key,
+            custom_name=custom_name,
+        )
+        full_sys = f"{sys_inst} {rp_sys}{CLEAN_PLAIN_TEXT_RULE}"
+
+        async def _run_voice():
+            return await asyncio.to_thread(
+                client.models.generate_content,
+                model=TEXT_MODEL,
+                contents=[
+                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                    "User ne voice note bheja hai. Uski baat samajh kar sirf in-character short roleplay reply do.",
+                ],
+                config=types.GenerateContentConfig(
+                    system_instruction=full_sys,
+                    temperature=0.88,
+                ),
+            )
+
+        try:
+            resp = await asyncio.wait_for(
+                _run_with_action(update, ChatAction.RECORD_VOICE, _run_voice()),
+                timeout=GEMINI_TIMEOUT_SEC,
+            )
+            raw = clean_text(resp.text or "")
+            reply = sanitize_brand_text(
+                clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+            )
+            if not reply:
+                reply = f"Main {display_name} hoon... awaaz thodi halka aayi, phir se bolo?"
+        except Exception as exc:
+            logger.error("Voice roleplay error: %s", exc)
+            await update.message.reply_text("Voice sunne mein dikkat aayi, ek baar phir bhejo.")
+            return
+        hist.append("User: [voice]")
+        hist.append(f"{display_name}: {reply}")
+        ROLEPLAY_HIST[uid] = hist[-6:]
+        await log_activity(context, update, "VOICE_ROLEPLAY", reply)
+        voice_gender = get_character_gender(char_key)
+        audio_out = await _text_to_voice_bytes(reply, lang_code, gender=voice_gender)
+        if audio_out:
+            bio = io.BytesIO(audio_out)
+            bio.name = "reply.mp3"
+            await update.message.reply_voice(voice=bio, caption=reply[:1000])
+        else:
+            await update.message.reply_text(reply[:4000])
+
+
+async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(
+            f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
+        )
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    text = (update.message.text or "").strip()
+    if not text:
+        return
+    mode = USER_MODE.get(uid, "chat")
+    logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
+    await log_activity(context, update, "TEXT", text)
+    if mode == "prompt":
+        await _send_prompt_builder_reply(update, uid, text)
+        return
+    if mode == "roleplay":
+        await _send_roleplay_reply(update, uid, text)
+        return
+    await _send_chat_reply(update, uid, text)
+
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    err = context.error
+    if isinstance(err, Conflict):
+        logger.error("Telegram Conflict: kahin aur bhi yahi token chal raha hai.")
+    elif isinstance(err, InvalidToken):
+        logger.error("Telegram InvalidToken: token check karein.")
+    else:
+        logger.error("Bot error: %s", err)
+
+
+def main():
+    if not BOT_TOKEN:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN or BOT_TOKEN missing in Railway Variables!")
+    logger.info("Starting %s bot... TEXT_MODEL=%s IMAGE_MODEL=%s", BRAND_NAME, TEXT_MODEL, IMAGE_MODEL)
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_error_handler(error_handler)
+    app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("stars", stars_cmd))
+    app.add_handler(CommandHandler("buy", buy_cmd))
+    app.add_handler(CommandHandler("stats", stats_cmd))
+    app.add_handler(CommandHandler("options", options_cmd))
+    app.add_handler(CommandHandler("character", character_cmd))
+    app.add_handler(CommandHandler("name", name_cmd))
+    app.add_handler(CommandHandler("chat", chat_cmd))
+    app.add_handler(CommandHandler("roleplay", roleplay_cmd))
+    app.add_handler(CommandHandler("prompt", prompt_cmd))
+    app.add_handler(CommandHandler("lang", lang_cmd))
+    app.add_handler(CommandHandler("vibe", vibe_cmd))
+    app.add_handler(CommandHandler("reloadcodes", reloadcodes_cmd))
+    app.add_handler(CommandHandler("repair", maintenance_cmd))
+    app.add_handler(CommandHandler("img", img_cmd))
+    app.add_handler(CommandHandler("reset", reset_cmd))
+    app.add_handler(PreCheckoutQueryHandler(precheckout_handler))
+    app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
+    app.add_handler(CallbackQueryHandler(button_callback))
+    app.add_handler(MessageHandler(filters.VOICE, voice_handler))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
+    app.run_polling(drop_pending_updates=True)
+
+
 if __name__ == "__main__":
-    init_db()
-    print("[bot] starting polling...", flush=True)
-    bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
+    main()
