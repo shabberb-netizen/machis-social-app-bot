@@ -47,6 +47,7 @@ ADMIN_IDS: set[int] = {
 FREE_USERNAMES: set[str] = {
     "basha061987",
     "basha7002",
+    "Naru203400", 
 } | {
     u.strip().lstrip("@").lower()
     for u in (os.getenv("FREE_USERNAMES") or "").split(",")
