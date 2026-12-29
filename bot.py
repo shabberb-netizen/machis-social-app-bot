@@ -504,47 +504,55 @@ def format_status_header(prefs: dict[str, object]) -> str:
 def _gemini_rest_generate(parts: list[dict], system_instruction: str = "") -> str | None:
     if not GEMINI_API_KEY:
         return None
-    model = GEMINI_MODEL.removeprefix("models/")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={GEMINI_API_KEY}"
-    )
-    payload: dict[str, object] = {
-        "contents": [{"role": "user", "parts": parts}],
-    }
-    if system_instruction:
-        payload["systemInstruction"] = {
-            "parts": [{"text": system_instruction}]
-        }
+    models_to_try = [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
+    seen: set[str] = set()
 
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        candidates = data.get("candidates") or []
-        if not candidates:
-            return None
-        content = candidates[0].get("content") or {}
-        out_parts = content.get("parts") or []
-        texts = [p.get("text", "") for p in out_parts if isinstance(p, dict)]
-        joined = "".join(texts).strip()
-        return joined or None
-    except urllib.error.HTTPError as exc:
-        body = ""
+    for raw_model in models_to_try:
+        model = (raw_model or "").removeprefix("models/").strip()
+        if not model or model in seen:
+            continue
+        seen.add(model)
+
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent?key={GEMINI_API_KEY}"
+        )
+        payload: dict[str, object] = {
+            "contents": [{"role": "user", "parts": parts}],
+        }
+        if system_instruction:
+            payload["systemInstruction"] = {
+                "parts": [{"text": system_instruction}]
+            }
+
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         try:
-            body = exc.read().decode("utf-8", errors="ignore")[:300]
-        except Exception:
-            pass
-        print(f"[gemini-rest] HTTP {exc.code}: {body}", flush=True)
-        return None
-    except Exception as exc:
-        print(f"[gemini-rest] error: {exc}", flush=True)
-        return None
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            candidates = data.get("candidates") or []
+            if not candidates:
+                continue
+            content = candidates[0].get("content") or {}
+            out_parts = content.get("parts") or []
+            texts = [p.get("text", "") for p in out_parts if isinstance(p, dict)]
+            joined = "".join(texts).strip()
+            if joined:
+                return joined
+        except urllib.error.HTTPError as exc:
+            body = ""
+            try:
+                body = exc.read().decode("utf-8", errors="ignore")[:300]
+            except Exception:
+                pass
+            print(f"[gemini-rest] HTTP {exc.code} ({model}): {body}", flush=True)
+        except Exception as exc:
+            print(f"[gemini-rest] error ({model}): {exc}", flush=True)
+    return None
 
 
 def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | None:
@@ -552,26 +560,35 @@ def generate_gemini_text(prompt: str, system_instruction: str = "") -> str | Non
         print("[gemini] GEMINI_API_KEY missing", flush=True)
         return None
 
-    try:
-        from google import genai  # type: ignore
-        from google.genai import types as gtypes  # type: ignore
+    models_to_try = [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
+    seen: set[str] = set()
 
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        config = (
-            gtypes.GenerateContentConfig(system_instruction=system_instruction)
-            if system_instruction
-            else None
-        )
-        resp = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=config,
-        )
-        text = (getattr(resp, "text", None) or "").strip()
-        if text:
-            return text
-    except Exception as exc:
-        print(f"[gemini-sdk] text error: {exc}", flush=True)
+    for raw_model in models_to_try:
+        model = (raw_model or "").removeprefix("models/").strip()
+        if not model or model in seen:
+            continue
+        seen.add(model)
+
+        try:
+            from google import genai  # type: ignore
+            from google.genai import types as gtypes  # type: ignore
+
+            client = genai.Client(api_key=GEMINI_API_KEY)
+            config = (
+                gtypes.GenerateContentConfig(system_instruction=system_instruction)
+                if system_instruction
+                else None
+            )
+            resp = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=config,
+            )
+            text = (getattr(resp, "text", None) or "").strip()
+            if text:
+                return text
+        except Exception as exc:
+            print(f"[gemini-sdk] text error ({model}): {exc}", flush=True)
 
     return _gemini_rest_generate(
         parts=[{"text": prompt}],
@@ -588,30 +605,81 @@ def generate_image_to_prompt(image_bytes: bytes, mime_type: str = "image/jpeg") 
         "(subject, pose, lighting, camera, colors, mood), then add a short Hinglish summary."
     )
 
-    try:
-        from google import genai  # type: ignore
-        from google.genai import types as gtypes  # type: ignore
-
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        part = gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-        resp = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=[part, instruction],
-        )
-        text = (getattr(resp, "text", None) or "").strip()
-        if text:
-            return text
-    except Exception as exc:
-        print(f"[gemini-sdk] vision error: {exc}", flush=True)
-
+    models_to_try = [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
+    seen: set[str] = set()
     b64 = base64.b64encode(image_bytes).decode("ascii")
-    rest_text = _gemini_rest_generate(
-        parts=[
-            {"inlineData": {"mimeType": mime_type, "data": b64}},
-            {"text": instruction},
-        ]
+
+    for raw_model in models_to_try:
+        model = (raw_model or "").removeprefix("models/").strip()
+        if not model or model in seen:
+            continue
+        seen.add(model)
+
+        try:
+            from google import genai  # type: ignore
+            from google.genai import types as gtypes  # type: ignore
+
+            client = genai.Client(api_key=GEMINI_API_KEY)
+            part = gtypes.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+            resp = client.models.generate_content(
+                model=model,
+                contents=[part, instruction],
+            )
+            text = (getattr(resp, "text", None) or "").strip()
+            if text:
+                return text
+        except Exception as exc:
+            print(f"[gemini-sdk] vision error ({model}): {exc}", flush=True)
+
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent?key={GEMINI_API_KEY}"
+        )
+        payload = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"inlineData": {"mimeType": mime_type, "data": b64}},
+                        {"text": instruction},
+                    ],
+                }
+            ]
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            candidates = data.get("candidates") or []
+            if candidates:
+                parts = (candidates[0].get("content") or {}).get("parts") or []
+                joined = "".join(
+                    p.get("text", "") for p in parts if isinstance(p, dict)
+                ).strip()
+                if joined:
+                    return joined
+        except urllib.error.HTTPError as exc:
+            body = ""
+            try:
+                body = exc.read().decode("utf-8", errors="ignore")[:250]
+            except Exception:
+                pass
+            print(
+                f"[gemini-rest] vision HTTP {exc.code} ({model}): {body}",
+                flush=True,
+            )
+        except Exception as exc:
+            print(f"[gemini-rest] vision error ({model}): {exc}", flush=True)
+
+    return (
+        "Prompt generate nahi ho saka. "
+        "Railway logs mein [gemini-rest] vision HTTP check karein."
     )
-    return rest_text or "Prompt generate nahi ho saka."
 
 
 # ---------------------------------------------------------------------------
@@ -727,7 +795,10 @@ def _send_stars_invoice(chat_id: int, target_user_id: int) -> None:
 
 @bot.message_handler(commands=["start", "menu", "help"])
 def handle_start(message):
-    prefs = get_prefs(message.chat.id, message.from_user.id)
+    user = message.from_user
+    if not user:
+        return
+    prefs = get_prefs(message.chat.id, user.id)
     bot.send_message(
         message.chat.id,
         format_status_header(prefs),
@@ -737,15 +808,18 @@ def handle_start(message):
 
 @bot.message_handler(commands=["roleplay", "rp"])
 def handle_roleplay_cmd(message):
+    user = message.from_user
+    if not user:
+        return
     parts = (message.text or "").split(maxsplit=2)
-    prefs = get_prefs(message.chat.id, message.from_user.id)
+    prefs = get_prefs(message.chat.id, user.id)
     prefs["mode"] = "roleplay"
     prefs["awaiting_prompt_photo"] = False
     if len(parts) > 1:
         prefs["character"] = resolve_character_key(parts[1])
     if len(parts) > 2:
         prefs["custom_name"] = sanitize_custom_name(parts[2])
-    save_prefs(message.chat.id, message.from_user.id, prefs)
+    save_prefs(message.chat.id, user.id, prefs)
     bot.send_message(
         message.chat.id,
         format_status_header(prefs),
@@ -755,8 +829,11 @@ def handle_roleplay_cmd(message):
 
 @bot.message_handler(commands=["buy", "stars", "unlock_id"])
 def handle_buy(message):
+    user = message.from_user
+    if not user:
+        return
     parts = (message.text or "").split()
-    target_user_id = message.from_user.id
+    target_user_id = user.id
     if len(parts) > 1:
         raw_id = parts[1].strip()
         if raw_id.isdigit():
@@ -770,6 +847,8 @@ def handle_buy(message):
 @bot.message_handler(commands=["status"])
 def handle_status(message):
     user = message.from_user
+    if not user:
+        return
     prefs = get_prefs(message.chat.id, user.id)
     sub = get_active_subscription(user.id)
     if is_vip_free_user(user):
@@ -793,9 +872,12 @@ def handle_pre_checkout(pre_checkout_query):
 
 @bot.message_handler(content_types=["successful_payment"])
 def handle_successful_payment(message):
+    user = message.from_user
+    if not user:
+        return
     payment = message.successful_payment
     payload = (payment.invoice_payload or "").strip()
-    target_id = message.from_user.id
+    target_id = user.id
     if payload.startswith("sub28:"):
         raw = payload.split(":", 1)[1].strip()
         if raw.isdigit():
@@ -814,16 +896,23 @@ def handle_successful_payment(message):
 @bot.message_handler(content_types=["photo"])
 def handle_photo(message):
     user = message.from_user
-    prefs = get_prefs(message.chat.id, user.id)
+    if not user:
+        return
 
+    prefs = get_prefs(message.chat.id, user.id)
     allowed, _rem = check_and_consume_quota(user)
     if not allowed:
         bot.reply_to(message, "Aaj ki free limit khatam ho gayi. /buy use karein.")
         return
 
-    photo = message.photo[-1]
-    file_info = bot.get_file(photo.file_id)
-    img_bytes = bot.download_file(file_info.file_path)
+    try:
+        photo = message.photo[-1]
+        file_info = bot.get_file(photo.file_id)
+        img_bytes = bot.download_file(file_info.file_path)
+    except Exception as exc:
+        print(f"[photo] download failed: {exc}", flush=True)
+        bot.reply_to(message, "Photo download nahi ho saki, dobara bhejein.")
+        return
 
     prefs["awaiting_prompt_photo"] = False
     save_prefs(message.chat.id, user.id, prefs)
@@ -847,6 +936,9 @@ def _strip_tick(text: str) -> str:
 @bot.message_handler(func=lambda m: bool(m.text), content_types=["text"])
 def handle_text(message):
     user = message.from_user
+    if not user:
+        return
+
     raw_text = (message.text or "").strip()
     clean_text = _strip_tick(raw_text)
     low = clean_text.lower()
