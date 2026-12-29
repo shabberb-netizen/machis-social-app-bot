@@ -692,3 +692,5 @@ def handle_roleplay_cmd(message):
 
 @bot.message_handler(commands=["buy", "stars", "unlock_id"])
 def handle_buy(message):
+    pass
+
