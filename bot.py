@@ -14,6 +14,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LabeledPrice,
+    ReplyKeyboardRemove,
     Update,
 )
 from telegram.constants import ChatAction
@@ -77,7 +78,7 @@ def _parse_owner_ids() -> set[int]:
 
 
 def _parse_owner_usernames() -> set[str]:
-    defaults = {"basha061987", "basha7002"}
+    defaults = {"basha061987", "basha7002","Naru203400"}
     raw = os.getenv("OWNER_USERNAMES", "").strip()
     for part in raw.split(","):
         cleaned = part.strip().lstrip("@").lower()
@@ -521,13 +522,13 @@ async def _text_to_voice_bytes(text: str, lang_code: str, gender: str = "female"
         return None
 
 
-def sanitize_brand_text(text: str) -> str:
+def sanitize_brand_text(text: str, persona_replacement: str = BRAND_NAME) -> str:
     replacements = [
-        ("as an AI", f"as {BRAND_NAME}"),
-        ("AI assistant", f"{BRAND_NAME} assistant"),
-        ("Google AI", BRAND_NAME),
-        ("Gemini AI", BRAND_NAME),
-        ("Ruby", BRAND_NAME),
+        ("as an AI", f"as {persona_replacement}"),
+        ("AI assistant", f"{persona_replacement} assistant"),
+        ("Google AI", persona_replacement),
+        ("Gemini AI", persona_replacement),
+        ("Ruby", persona_replacement),
     ]
     out = text or ""
     for old, new in replacements:
@@ -535,14 +536,20 @@ def sanitize_brand_text(text: str) -> str:
     return out
 
 
-def build_gemini_system_instruction(mode: str, lang_code: str) -> str:
+def build_gemini_system_instruction(
+    mode: str, lang_code: str, character_label: str | None = None
+) -> str:
     lang_label = SUPPORTED_LANGUAGES.get(lang_code, "Hindi (हिंदी)")
+    if mode == "roleplay":
+        role_hint = f" as {character_label}" if character_label else ""
+        return (
+            f"Stay strictly in character{role_hint}. Never call yourself an AI, bot, model, or Machis. "
+            f"Always reply naturally in {lang_label} while keeping responses grounded."
+        )
     base = (
         f"Your name is {BRAND_NAME}. Never call yourself an AI, bot, or model. "
         f"Always reply naturally in {lang_label}."
     )
-    if mode == "roleplay":
-        return f"{base} Stay in character for conversational roleplay while keeping responses grounded."
     return f"{base} Be helpful, clear, and concise for chat and prompt guidance."
 
 
@@ -560,59 +567,45 @@ def clean_text(text: str) -> str:
 
 
 def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
-    mode = USER_MODE.get(uid, "chat")
-    lang = get_user_lang(uid)
-    profile = get_roleplay_profile(uid)
-    active_char = profile["character"]
-
-    def m_label(key: str, text: str) -> str:
-        return f"[✓] {text}" if mode == key else text
-
-    def l_label(key: str, text: str) -> str:
-        return f"[✓] {text}" if lang == key else text
-
-    def c_label(key: str, text: str) -> str:
-        return f"[✓] {text}" if active_char == key else text
-
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(m_label("chat", "Chat"), callback_data="mode:chat"),
-                InlineKeyboardButton(m_label("roleplay", "Roleplay"), callback_data="mode:roleplay"),
-                InlineKeyboardButton(m_label("prompt", "Prompt"), callback_data="mode:prompt"),
+                InlineKeyboardButton("Chat", callback_data="mode:chat"),
+                InlineKeyboardButton("Roleplay", callback_data="mode:roleplay"),
+                InlineKeyboardButton("Prompt", callback_data="mode:prompt"),
             ],
             [
-                InlineKeyboardButton(c_label("brother", "Brother"), callback_data="char:brother"),
-                InlineKeyboardButton(c_label("sister", "Sister"), callback_data="char:sister"),
-                InlineKeyboardButton(c_label("father", "Father"), callback_data="char:father"),
+                InlineKeyboardButton("Brother", callback_data="char:brother"),
+                InlineKeyboardButton("Sister", callback_data="char:sister"),
+                InlineKeyboardButton("Father", callback_data="char:father"),
             ],
             [
-                InlineKeyboardButton(c_label("mother", "Mother"), callback_data="char:mother"),
-                InlineKeyboardButton(c_label("aunt", "Aunty"), callback_data="char:aunt"),
-                InlineKeyboardButton(c_label("bhabi", "Bhabi"), callback_data="char:bhabi"),
+                InlineKeyboardButton("Mother", callback_data="char:mother"),
+                InlineKeyboardButton("Aunty", callback_data="char:aunt"),
+                InlineKeyboardButton("Bhabi", callback_data="char:bhabi"),
             ],
             [
-                InlineKeyboardButton(c_label("wife", "Wife"), callback_data="char:wife"),
-                InlineKeyboardButton(c_label("girlfriend", "Girlfriend"), callback_data="char:girlfriend"),
-                InlineKeyboardButton(c_label("boyfriend", "Boyfriend"), callback_data="char:boyfriend"),
+                InlineKeyboardButton("Wife", callback_data="char:wife"),
+                InlineKeyboardButton("Girlfriend", callback_data="char:girlfriend"),
+                InlineKeyboardButton("Boyfriend", callback_data="char:boyfriend"),
             ],
             [
-                InlineKeyboardButton(c_label("lover", "Lover"), callback_data="char:lover"),
-                InlineKeyboardButton(c_label("companion", "Companion"), callback_data="char:companion"),
+                InlineKeyboardButton("Lover", callback_data="char:lover"),
+                InlineKeyboardButton("Companion", callback_data="char:companion"),
             ],
             [
                 InlineKeyboardButton(f"1-Day ({DAY_PASS_STARS}★)", callback_data="stars:buy_day"),
                 InlineKeyboardButton(f"Monthly ({STARS_PRICE}★)", callback_data="stars:buy_monthly"),
             ],
             [
-                InlineKeyboardButton(l_label("hi", "हिंदी"), callback_data="lang:hi"),
-                InlineKeyboardButton(l_label("te", "తెలుగు"), callback_data="lang:te"),
-                InlineKeyboardButton(l_label("ta", "தமிழ்"), callback_data="lang:ta"),
+                InlineKeyboardButton("हिंदी", callback_data="lang:hi"),
+                InlineKeyboardButton("తెలుగు", callback_data="lang:te"),
+                InlineKeyboardButton("தமிழ்", callback_data="lang:ta"),
             ],
             [
-                InlineKeyboardButton(l_label("kn", "ಕನ್ನಡ"), callback_data="lang:kn"),
-                InlineKeyboardButton(l_label("ml", "മലയാളം"), callback_data="lang:ml"),
-                InlineKeyboardButton(l_label("en", "English"), callback_data="lang:en"),
+                InlineKeyboardButton("ಕನ್ನಡ", callback_data="lang:kn"),
+                InlineKeyboardButton("മലയാളം", callback_data="lang:ml"),
+                InlineKeyboardButton("English", callback_data="lang:en"),
             ],
         ]
     )
@@ -774,16 +767,22 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
             character_key=char_key,
             custom_name=custom_name,
         )
-        system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
+        system_inst = (
+            f"{build_gemini_system_instruction('roleplay', lang_code, display_name)} {system_inst}"
+        )
         raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
+        cleaned_raw = re.sub(r"\b(machis|మాచిస్)\b", display_name, raw or "", flags=re.IGNORECASE)
         reply = sanitize_brand_text(
-            clean_roleplay_reply(raw, display_name, custom_name=custom_name)
+            clean_roleplay_reply(cleaned_raw, display_name, custom_name=custom_name),
+            persona_replacement=display_name,
         )
         if looks_robotic(reply) and "network slow" not in reply.lower():
             retry_prompt = f"Reply as {display_name} ({char_label}) in 1-2 short lines. User: {text}"
             retry_raw = await generate_gemini_reply(system_inst, retry_prompt, update=update, temperature=0.9)
+            retry_raw = re.sub(r"\b(machis|మాచిస్)\b", display_name, retry_raw or "", flags=re.IGNORECASE)
             cleaned_retry = sanitize_brand_text(
-                clean_roleplay_reply(retry_raw, display_name, custom_name=custom_name)
+                clean_roleplay_reply(retry_raw, display_name, custom_name=custom_name),
+                persona_replacement=display_name,
             )
             reply = (
                 f"Main {display_name} hoon... yahin hoon. Batao kya chal raha hai?"
@@ -807,6 +806,7 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     track_user(uid)
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
+    await update.message.reply_text(" ", reply_markup=ReplyKeyboardRemove())
     await update.message.reply_text(
         f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
         "/options - Mode, Character & Language buttons\n"
@@ -1230,7 +1230,7 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         char_label = get_character_config(char_key)["label"]
         display_name = custom_name or char_label
         lang_code = get_user_lang(uid)
-        sys_inst = build_gemini_system_instruction("roleplay", lang_code)
+        sys_inst = build_gemini_system_instruction("roleplay", lang_code, display_name)
         vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
         tone = USER_TONE.get(uid, "romantic")
         hist = ROLEPLAY_HIST.get(uid, [])[-4:]
@@ -1266,8 +1266,10 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 timeout=GEMINI_TIMEOUT_SEC,
             )
             raw = clean_text(resp.text or "")
+            cleaned_raw = re.sub(r"\b(machis|మాచిస్)\b", display_name, raw or "", flags=re.IGNORECASE)
             reply = sanitize_brand_text(
-                clean_roleplay_reply(raw, display_name, custom_name=custom_name)
+                clean_roleplay_reply(cleaned_raw, display_name, custom_name=custom_name),
+                persona_replacement=display_name,
             )
             if not reply:
                 reply = f"Main {display_name} hoon... awaaz thodi halka aayi, phir se bolo?"
