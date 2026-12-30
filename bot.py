@@ -586,6 +586,21 @@ USER_TONE: dict[int, str] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
 USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
+# Image Studio State:
+# stage: None | "prompt_wait_photo" | "prompt_wait_text" | "swap_wait_face" | "swap_wait_dress"
+IMAGE_STUDIO_STATE: dict[int, dict] = {}
+IMAGE_MENU_OPEN: dict[int, bool] = {}
+
+
+def _reset_image_studio(uid: int) -> None:
+    IMAGE_STUDIO_STATE[uid] = {
+        "submode": None,       # "prompt" | "swap"
+        "stage": None,         # "prompt_wait_photo" | "prompt_wait_text" | "swap_wait_face" | "swap_wait_dress"
+        "base_photo": None,    # bytes
+        "face_photo": None,    # bytes
+        "dress_photo": None,   # bytes
+    }
+
 
 async def log_activity(
     context: ContextTypes.DEFAULT_TYPE,
@@ -659,7 +674,27 @@ def clean_text(text: str) -> str:
     return sanitize_brand_text(text).strip()
 
 
+def build_image_studio_keyboard(uid: int) -> InlineKeyboardMarkup:
+    st = IMAGE_STUDIO_STATE.get(uid) or {}
+    sub = st.get("submode")
+    mark = lambda label, active: f"✓ {label}" if active else label
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(mark("Prompt", sub == "prompt"), callback_data="imgstudio:prompt"),
+                InlineKeyboardButton(mark("Swap", sub == "swap"), callback_data="imgstudio:swap"),
+            ],
+            [
+                InlineKeyboardButton("Back to Menu", callback_data="imgstudio:back"),
+            ],
+        ]
+    )
+
+
 def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
+    if IMAGE_MENU_OPEN.get(uid):
+        return build_image_studio_keyboard(uid)
+
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
     char = get_roleplay_profile(uid)["character"]
@@ -799,7 +834,7 @@ def _generate_stability_image_bytes(final_prompt: str) -> bytes | None:
     return None
 
 
-def _generate_gemini_content_image_bytes(final_prompt: str) -> bytes | None:
+def _generate_gemini_content_image_bytes(contents_payload) -> bytes | None:
     if client is None:
         return None
     models_to_try = [
@@ -816,7 +851,7 @@ def _generate_gemini_content_image_bytes(final_prompt: str) -> bytes | None:
         try:
             resp = client.models.generate_content(
                 model=m,
-                contents=final_prompt[:800],
+                contents=contents_payload,
                 config=types.GenerateContentConfig(
                     response_modalities=["IMAGE"],
                 ),
@@ -839,7 +874,46 @@ def _generate_image_bytes(final_prompt: str) -> bytes | None:
     stability_bytes = _generate_stability_image_bytes(final_prompt)
     if stability_bytes:
         return stability_bytes
-    return _generate_gemini_content_image_bytes(final_prompt)
+    return _generate_gemini_content_image_bytes(final_prompt[:800])
+
+
+def _generate_swap_dress_bytes(face_bytes: bytes, dress_bytes: bytes) -> bytes | None:
+    """
+    First image = Original Face (must remain unchanged).
+    Second image = Dress reference (copy/transfer outfit onto the first person).
+    """
+    if client is None:
+        return None
+    instruction = (
+        "Strict dress swap task. Image 1 is the ORIGINAL FACE and subject: "
+        "keep the exact face, identity, expression, skin tone, hair, and head from Image 1 unchanged. "
+        "Image 2 is the DRESS reference: copy and transfer the outfit/saree/garment style, "
+        "fabric, color, and pattern from Image 2 onto the person from Image 1 naturally. "
+        "Do not alter the original face from Image 1."
+    )
+    payload = [
+        types.Part.from_bytes(data=face_bytes, mime_type="image/jpeg"),
+        types.Part.from_bytes(data=dress_bytes, mime_type="image/jpeg"),
+        instruction,
+    ]
+    return _generate_gemini_content_image_bytes(payload)
+
+
+def _generate_photo_prompt_image_bytes(base_bytes: bytes, user_prompt: str) -> bytes | None:
+    """
+    Uses uploaded base photo + user prompt to generate an updated image.
+    """
+    payload = [
+        types.Part.from_bytes(data=base_bytes, mime_type="image/jpeg"),
+        (
+            f"Create a high-quality photo based on this uploaded image and instructions: "
+            f"{user_prompt[:700]}. Keep the subject's identity consistent."
+        ),
+    ]
+    img = _generate_gemini_content_image_bytes(payload)
+    if img:
+        return img
+    return _generate_stability_image_bytes(f"{user_prompt[:600]}, based on uploaded portrait")
 
 
 async def _ensure_quota_or_invoice(update: Update, uid: int) -> bool:
@@ -860,13 +934,6 @@ async def _send_chat_reply(update: Update, uid: int, text: str):
     sys_inst = build_gemini_system_instruction("chat", lang_code)
     reply = await generate_gemini_reply(sys_inst, text, update=update, temperature=0.65)
     await update.message.reply_text(reply[:4000])
-
-        await log_activity(context, update, "IMAGE_TO_PROMPT", prompt_out)
-        await update.message.reply_text(f"Prompt: {prompt_out}"[:4000])
-        if caption:
-            context.args = prompt_out.split()
-            await img_cmd(update, context)
-    except asyncio.TimeoutError:
 
 
 async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
@@ -964,6 +1031,8 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     uid = update.effective_user.id
     track_user(uid)
+    IMAGE_MENU_OPEN[uid] = False
+    _reset_image_studio(uid)
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
@@ -1158,6 +1227,7 @@ async def options_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     uid = update.effective_user.id
+    IMAGE_MENU_OPEN[uid] = False
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
     profile = get_roleplay_profile(uid)
@@ -1193,6 +1263,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     username = query.from_user.username
     track_user(uid)
     data = query.data
+
     if data in {"stars:buy_day", "stars:buy_monthly", "stars:buy"}:
         if is_owner_free(uid, username):
             await query.message.reply_text("Aapki ID free/owner list mein hai.")
@@ -1202,19 +1273,92 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             await send_monthly_pass_invoice(query.message, uid)
         return
+
+    if data == "imgstudio:back":
+        IMAGE_MENU_OPEN[uid] = False
+        _reset_image_studio(uid)
+        USER_MODE[uid] = "chat"
+        lang = get_user_lang(uid)
+        profile = get_roleplay_profile(uid)
+        display_name = profile["name"] or get_character_config(profile["character"])["label"]
+        try:
+            await query.edit_message_text(
+                f"{BRAND_NAME} | Mode: chat | Role: {profile['character']} ({display_name}) | "
+                f"Language: {SUPPORTED_LANGUAGES[lang]}",
+                reply_markup=build_options_keyboard(uid),
+            )
+        except Exception:
+            pass
+        return
+
+    if data == "imgstudio:prompt":
+        USER_MODE[uid] = "image"
+        IMAGE_MENU_OPEN[uid] = True
+        IMAGE_STUDIO_STATE[uid] = {
+            "submode": "prompt",
+            "stage": "prompt_wait_photo",
+            "base_photo": None,
+            "face_photo": None,
+            "dress_photo": None,
+        }
+        try:
+            await query.edit_message_text(
+                "Create Image > Prompt: Pehle apni base photo upload karein.",
+                reply_markup=build_image_studio_keyboard(uid),
+            )
+        except Exception:
+            pass
+        return
+
+    if data == "imgstudio:swap":
+        USER_MODE[uid] = "image"
+        IMAGE_MENU_OPEN[uid] = True
+        IMAGE_STUDIO_STATE[uid] = {
+            "submode": "swap",
+            "stage": "swap_wait_face",
+            "base_photo": None,
+            "face_photo": None,
+            "dress_photo": None,
+        }
+        try:
+            await query.edit_message_text(
+                "Create Image > Swap:\n"
+                "Step 1: ORIGINAL FACE wali photo upload karein (face change nahi hoga).\n"
+                "Step 2: DRESS wali photo upload karein (dress copy/swap hogi).",
+                reply_markup=build_image_studio_keyboard(uid),
+            )
+        except Exception:
+            pass
+        return
+
     if data.startswith("mode:"):
         mode = data.split(":", 1)[1]
         if mode in {"chat", "roleplay", "prompt", "image"}:
             USER_MODE[uid] = mode
+        if mode == "image":
+            IMAGE_MENU_OPEN[uid] = True
+            _reset_image_studio(uid)
+            try:
+                await query.edit_message_text(
+                    "Create Image studio: Prompt ya Swap chunein (baaki options hidden hain).",
+                    reply_markup=build_image_studio_keyboard(uid),
+                )
+            except Exception:
+                pass
+            return
+        IMAGE_MENU_OPEN[uid] = False
     elif data.startswith("char:"):
+        IMAGE_MENU_OPEN[uid] = False
         char_key = data.split(":", 1)[1]
         save_roleplay_profile(uid, character=char_key)
         USER_MODE[uid] = "roleplay"
         ROLEPLAY_HIST[uid] = []
     elif data.startswith("lang:"):
+        IMAGE_MENU_OPEN[uid] = False
         lang = data.split(":", 1)[1]
         if lang in SUPPORTED_LANGUAGES:
             _save_user_lang(uid, lang)
+
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
     profile = get_roleplay_profile(uid)
@@ -1354,7 +1498,7 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
             return
         await update.message.reply_text(
-            "Image generate nahi ho saki. Railway mein STABILITY_API_KEY check karein."
+            "Image generate nahi ho saki. Railway mein STABILITY_API_KEY ya Gemini image model check karein."
         )
     except Exception as exc:
         logger.error("Image error: %s", exc)
@@ -1366,6 +1510,8 @@ async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     uid = update.effective_user.id
     ROLEPLAY_HIST[uid] = []
+    IMAGE_MENU_OPEN[uid] = False
+    _reset_image_studio(uid)
     USER_MODE[uid] = "chat"
     await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
 
@@ -1398,6 +1544,62 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await tg_file.download_to_memory(out=buf)
     img_bytes = buf.getvalue()
 
+    st = IMAGE_STUDIO_STATE.get(uid) or {}
+    stage = st.get("stage")
+
+    # 1) Create Image -> Prompt flow: first ask photo, then prompt
+    if USER_MODE.get(uid) == "image" and stage == "prompt_wait_photo":
+        st["base_photo"] = img_bytes
+        st["stage"] = "prompt_wait_text"
+        IMAGE_STUDIO_STATE[uid] = st
+        await update.message.reply_text(
+            "Photo mil gayi. Ab apna prompt likhein (kya बदलाव chahiye)?"
+        )
+        return
+
+    # 2) Create Image -> Swap flow: 1st = Original Face, 2nd = Dress
+    if USER_MODE.get(uid) == "image" and stage == "swap_wait_face":
+        st["face_photo"] = img_bytes
+        st["stage"] = "swap_wait_dress"
+        IMAGE_STUDIO_STATE[uid] = st
+        await update.message.reply_text(
+            "Original face photo save ho gayi. Ab DRESS wali photo upload karein (jo swap/copy karni hai)."
+        )
+        return
+
+    if USER_MODE.get(uid) == "image" and stage == "swap_wait_dress":
+        face_bytes = st.get("face_photo")
+        if not face_bytes:
+            st["face_photo"] = img_bytes
+            st["stage"] = "swap_wait_dress"
+            IMAGE_STUDIO_STATE[uid] = st
+            await update.message.reply_text("Pehle original face photo milegi. Ab dress photo bhejein.")
+            return
+        dress_bytes = img_bytes
+        try:
+            out_bytes = await _run_with_action(
+                update,
+                ChatAction.UPLOAD_PHOTO,
+                asyncio.to_thread(_generate_swap_dress_bytes, face_bytes, dress_bytes),
+            )
+            if out_bytes:
+                bio = io.BytesIO(out_bytes)
+                bio.name = "swap_output.jpg"
+                await update.message.reply_photo(
+                    photo=bio,
+                    caption="Swap complete: original face preserved, dress copied.",
+                )
+            else:
+                await update.message.reply_text(
+                    "Dress swap nahi ho saka. Kripya dubara try karein."
+                )
+        finally:
+            _reset_image_studio(uid)
+            IMAGE_MENU_OPEN[uid] = False
+            USER_MODE[uid] = "chat"
+        return
+
+    # Default image-to-prompt behavior
     caption = (update.message.caption or "").strip()
     sys_inst = (
         "You are an expert image-to-prompt builder. Describe the uploaded image "
@@ -1461,11 +1663,59 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mode = USER_MODE.get(uid, "chat")
     logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
     await log_activity(context, update, "TEXT", text)
+
     if mode == "image":
+        st = IMAGE_STUDIO_STATE.get(uid) or {}
+        stage = st.get("stage")
+        if stage == "prompt_wait_photo":
+            await update.message.reply_text("Pehle apni photo upload karein, uske baad prompt bhejein.")
+            return
+        if stage == "prompt_wait_text":
+            base_bytes = st.get("base_photo")
+            lowered = text.lower()
+            if any(word in lowered for word in BLOCKED_IMAGE_WORDS):
+                await update.message.reply_text("Restricted prompt detected. Image generate nahi hogi.")
+                return
+            try:
+                final_prompt, _ = prompt_engine.build_text_prompt(text)
+            except Exception:
+                final_prompt = text
+            final_prompt = final_prompt or text
+            try:
+                if base_bytes:
+                    out_bytes = await _run_with_action(
+                        update,
+                        ChatAction.UPLOAD_PHOTO,
+                        asyncio.to_thread(_generate_photo_prompt_image_bytes, base_bytes, final_prompt),
+                    )
+                else:
+                    out_bytes = await _run_with_action(
+                        update,
+                        ChatAction.UPLOAD_PHOTO,
+                        asyncio.to_thread(_generate_image_bytes, final_prompt),
+                    )
+                if out_bytes:
+                    bio = io.BytesIO(out_bytes)
+                    bio.name = "output.jpg"
+                    await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
+                else:
+                    await update.message.reply_text("Image generate nahi ho saki.")
+            finally:
+                _reset_image_studio(uid)
+                IMAGE_MENU_OPEN[uid] = False
+                USER_MODE[uid] = "chat"
+            return
+        if stage in {"swap_wait_face", "swap_wait_dress"}:
+            await update.message.reply_text(
+                "Swap mode mein text ke bajay photo bhejein: pehle original face, phir dress."
+            )
+            return
         context.args = text.split()
         await img_cmd(update, context)
+        IMAGE_MENU_OPEN[uid] = False
         USER_MODE[uid] = "chat"
         return
+
     if mode == "prompt":
         await _send_prompt_builder_reply(update, uid, text)
         return
