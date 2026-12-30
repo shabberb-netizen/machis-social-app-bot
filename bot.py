@@ -197,6 +197,25 @@ def _load_json_dict(path: Path) -> dict:
         return {}
 
 
+def _generate_image_bytes(final_prompt: str) -> bytes | None:
+    stability_bytes = _generate_stability_image_bytes(final_prompt)
+    if stability_bytes:
+        return stability_bytes
+    if client is None:
+        return None
+    try:
+        res = client.models.generate_images(
+            model=IMAGE_MODEL,
+            prompt=final_prompt[:800],
+            config=types.GenerateImagesConfig(number_of_images=1),
+        )
+        if res.generated_images:
+            return res.generated_images[0].image.image_bytes
+    except Exception as exc:
+        logger.warning("Gemini generate_images unsupported/failed: %s", exc)
+    return None
+
+
 def _save_json_dict(path: Path, data: dict) -> None:
     try:
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
