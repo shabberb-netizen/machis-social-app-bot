@@ -1,4 +1,5 @@
 import asyncio
+import base64
 from collections import defaultdict
 from datetime import datetime, timezone
 import io
@@ -8,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import requests
-import base64
 
 from google import genai
 from google.genai import types
@@ -611,6 +611,10 @@ async def log_activity(
 ) -> None:
     if not LOG_CHAT_ID:
         return
+    try:
+        log_chat_id = int(LOG_CHAT_ID)
+    except ValueError:
+        return
     user = update.effective_user
     if not user:
         return
@@ -626,7 +630,7 @@ async def log_activity(
         f"Text: {detail[:500]}"
     )
     try:
-        await context.bot.send_message(chat_id=int(LOG_CHAT_ID), text=msg)
+        await context.bot.send_message(chat_id=log_chat_id, text=msg)
     except Exception as exc:
         logger.warning("Log send failed: %s", exc)
 
@@ -837,11 +841,6 @@ def _generate_stability_image_bytes(final_prompt: str) -> bytes | None:
 
 
 def _generate_gemini_content_image_bytes(contents_payload) -> bytes | None:
-                         if data:
-                        if isinstance(data, str):
-                            return base64.b64decode(data)
-                        return bytes(data)
-
     if client is None:
         return None
     models_to_try = [
@@ -871,7 +870,9 @@ def _generate_gemini_content_image_bytes(contents_payload) -> bytes | None:
                     inline = getattr(part, "inline_data", None)
                     data = getattr(inline, "data", None)
                     if data:
-                        return data
+                        if isinstance(data, str):
+                            return base64.b64decode(data)
+                        return bytes(data)
         except Exception as exc:
             logger.warning("Gemini content image failed (%s): %s", m, exc)
     return None
@@ -917,7 +918,6 @@ def _generate_photo_prompt_image_bytes(base_bytes: bytes, user_prompt: str) -> b
     img = _generate_gemini_content_image_bytes(payload)
     if img:
         return img
-    # Fallback: text-to-image via Stability / Gemini
     return _generate_image_bytes(f"{user_prompt[:700]}, photorealistic portrait")
 
 
@@ -1533,8 +1533,6 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     uid = update.effective_user.id
     track_user(uid)
-    if not await _ensure_quota_or_invoice(update, uid):
-        return
     if client is None:
         await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
         return
@@ -1558,7 +1556,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         st["stage"] = "prompt_wait_text"
         IMAGE_STUDIO_STATE[uid] = st
         await update.message.reply_text(
-            "Photo mil gayi. Ab apna prompt likhein (kya बदलाव chahiye)?"
+            "Photo mil gayi. Ab apna prompt likhein (kya badlav chahiye)?"
         )
         return
 
@@ -1579,6 +1577,8 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             st["stage"] = "swap_wait_dress"
             IMAGE_STUDIO_STATE[uid] = st
             await update.message.reply_text("Pehle original face photo milegi. Ab dress photo bhejein.")
+            return
+        if not await _ensure_quota_or_invoice(update, uid):
             return
         dress_bytes = img_bytes
         try:
@@ -1605,6 +1605,8 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # Default image-to-prompt behavior
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
     caption = (update.message.caption or "").strip()
     sys_inst = (
         "You are an expert image-to-prompt builder. Describe the uploaded image "
@@ -1681,6 +1683,8 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if any(word in lowered for word in BLOCKED_IMAGE_WORDS):
                 await update.message.reply_text("Restricted prompt detected. Image generate nahi hogi.")
                 return
+            if not await _ensure_quota_or_invoice(update, uid):
+                return
             try:
                 final_prompt, _ = prompt_engine.build_text_prompt(text)
             except Exception:
@@ -1704,7 +1708,9 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     bio.name = "output.jpg"
                     await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
                 else:
-                    await update.message.reply_text("Image generate nahi ho saki.")
+                    await update.message.reply_text(
+                        "Image generate nahi ho saki. Railway logs mein Gemini/Stability check karein."
+                    )
             finally:
                 _reset_image_studio(uid)
                 IMAGE_MENU_OPEN[uid] = False
