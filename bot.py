@@ -15,7 +15,6 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LabeledPrice,
-    ReplyKeyboardRemove,
     Update,
 )
 from telegram.constants import ChatAction, ChatType
@@ -37,7 +36,6 @@ from roleplay import (
     build_roleplay_prompt,
     clean_roleplay_reply,
     get_character_config,
-    get_character_gender,
     list_characters,
     looks_robotic,
     resolve_character_key,
@@ -115,26 +113,6 @@ def _parse_owner_usernames() -> set[str]:
 OWNER_IDS: set[int] = _parse_owner_ids()
 OWNER_USERNAMES: set[str] = _parse_owner_usernames()
 
-VOICE_MAP_FEMALE = {
-    "hi": "hi-IN-SwaraNeural",
-    "hinglish": "hi-IN-SwaraNeural",
-    "te": "te-IN-ShrutiNeural",
-    "ta": "ta-IN-PallaviNeural",
-    "kn": "kn-IN-SapnaNeural",
-    "ml": "ml-IN-SobhanaNeural",
-    "en": "en-IN-NeerjaNeural",
-    "auto": "hi-IN-SwaraNeural",
-}
-VOICE_MAP_MALE = {
-    "hi": "hi-IN-MadhurNeural",
-    "hinglish": "hi-IN-MadhurNeural",
-    "te": "te-IN-MohanNeural",
-    "ta": "ta-IN-ValluvarNeural",
-    "kn": "kn-IN-GaganNeural",
-    "ml": "ml-IN-MidhunNeural",
-    "en": "en-IN-PrabhatNeural",
-    "auto": "hi-IN-MadhurNeural",
-}
 SUPPORTED_LANGUAGES = {
     "hi": "Hindi (हिंदी)",
     "te": "Telugu (తెలుగు)",
@@ -263,7 +241,6 @@ async def _reset_warning(chat_id: int, uid: int) -> None:
 
 
 async def enforce_group_security(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """Returns True if message was blocked/handled by security, False if safe."""
     msg = update.message
     chat = update.effective_chat
     user = update.effective_user
@@ -567,7 +544,7 @@ async def send_monthly_pass_invoice(message_target, uid: int) -> None:
     await message_target.reply_invoice(
         title=f"{BRAND_NAME} Monthly Access",
         description=(
-            f"{STARS_PRICE} Telegram Stars se {STAR_PASS_DAYS} din unlimited chat, roleplay, voice aur image unlock karein."
+            f"{STARS_PRICE} Telegram Stars se {STAR_PASS_DAYS} din unlimited chat, roleplay aur image unlock karein."
         ),
         payload=f"stars_monthly:{uid}:{_current_day_key()}",
         provider_token="",
@@ -638,26 +615,6 @@ async def log_activity(
         logger.warning("Log send failed: %s", exc)
 
 
-async def _text_to_voice_bytes(text: str, lang_code: str, gender: str = "female") -> bytes | None:
-    try:
-        import edge_tts
-    except ImportError:
-        return None
-    voice_map = VOICE_MAP_MALE if gender == "male" else VOICE_MAP_FEMALE
-    voice = voice_map.get(lang_code, "hi-IN-SwaraNeural")
-    buf = io.BytesIO()
-    try:
-        communicate = edge_tts.Communicate(text[:600], voice=voice)
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                buf.write(chunk["data"])
-        data = buf.getvalue()
-        return data if data else None
-    except Exception as exc:
-        logger.warning("TTS failed (%s): %s", voice, exc)
-        return None
-
-
 def sanitize_brand_text(text: str, persona_replacement: str = BRAND_NAME) -> str:
     replacements = [
         ("as an AI", f"as {persona_replacement}"),
@@ -709,6 +666,9 @@ def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
                 InlineKeyboardButton("Chat", callback_data="mode:chat"),
                 InlineKeyboardButton("Roleplay", callback_data="mode:roleplay"),
                 InlineKeyboardButton("Prompt", callback_data="mode:prompt"),
+            ],
+            [
+                InlineKeyboardButton("Create Image", callback_data="mode:image"),
             ],
             [
                 InlineKeyboardButton("Brother", callback_data="char:brother"),
@@ -966,26 +926,21 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        "Keyboard cleared.",
-        reply_markup=ReplyKeyboardRemove(),
-    )
-    await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
-        "/options - Mode, Character & Language buttons\n"
-        "/stars - Check daily free limit & active pass\n"
-        "/buy - Buy 1-Day or Monthly pass with Stars\n"
-        "/character <role> [name] - Select roleplay character\n"
-        "/name <custom_name> - Set custom character name\n"
+        f"{BRAND_NAME} ready hai. Mode, image, character aur language chunein:\n"
+        "/options - Buttons menu\n"
+        "/img <prompt> - Create image\n"
+        "/prompt <text> - Prompt builder\n"
         "/chat <msg> - Normal chat\n"
-        "/roleplay <msg> - Roleplay (voice notes supported)\n"
-        "/prompt <text> - Text prompt expansion\n"
-        "/lang - Language menu\n"
+        "/roleplay <msg> - Roleplay\n"
+        "/character <role> [name] - Set character\n"
+        "/name <custom_name> - Custom name\n"
         "/vibe <deep|romantic|care|flirty|bold>\n"
+        "/lang - Language\n"
+        "/stars & /buy - Limits & Stars pass\n"
+        "/warnings - Link warnings (admin)\n"
+        "/stats - Users count\n"
+        "/repair on|off - Maintenance\n"
         "/reloadcodes - Reload presets\n"
-        "/img <prompt> - Image\n"
-        "/warnings - Check/reset group link warnings (admin)\n"
-        "/stats - Known users count\n"
-        "/repair on|off - Maintenance mode\n"
         "/reset - Reset memory",
         reply_markup=build_options_keyboard(uid),
     )
@@ -1223,8 +1178,12 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if data.startswith("mode:"):
         mode = data.split(":", 1)[1]
-        if mode in {"chat", "roleplay", "prompt"}:
+        if mode in {"chat", "roleplay", "prompt", "image"}:
             USER_MODE[uid] = mode
+        if mode == "image":
+            await query.message.reply_text(
+                "Image mode ON. Ab apna image prompt bhejein (ya /img <prompt> likhein)."
+            )
     elif data.startswith("char:"):
         char_key = data.split(":", 1)[1]
         save_roleplay_profile(uid, character=char_key)
@@ -1387,100 +1346,6 @@ async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
 
 
-async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.effective_user:
-        return
-    if is_bot_updating():
-        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
-        return
-    uid = update.effective_user.id
-    track_user(uid)
-    if USER_MODE.get(uid, "chat") != "roleplay":
-        await update.message.reply_text(
-            "Voice sirf roleplay mode mein chalega. Pehle /roleplay ya /options se Roleplay chunein."
-        )
-        return
-    if not await _ensure_quota_or_invoice(update, uid):
-        return
-    if client is None:
-        await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
-        return
-    voice = update.message.voice
-    if not voice:
-        return
-    async with USER_LOCKS[uid]:
-        tg_file = await voice.get_file()
-        buf = io.BytesIO()
-        await tg_file.download_to_memory(out=buf)
-        audio_bytes = buf.getvalue()
-        mime_type = voice.mime_type or "audio/ogg"
-        profile = get_roleplay_profile(uid)
-        char_key = profile["character"]
-        custom_name = profile["name"]
-        char_label = get_character_config(char_key)["label"]
-        display_name = custom_name or char_label
-        lang_code = get_user_lang(uid)
-        sys_inst = build_gemini_system_instruction("roleplay", lang_code, display_name)
-        vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
-        tone = USER_TONE.get(uid, "romantic")
-        hist = ROLEPLAY_HIST.get(uid, [])[-4:]
-        _, rp_sys = build_roleplay_prompt(
-            user_text="(voice message)",
-            history=hist,
-            persona_name=display_name,
-            vibe=vibe,
-            tone=tone,
-            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
-            character_key=char_key,
-            custom_name=custom_name,
-        )
-        full_sys = f"{sys_inst} {rp_sys}{CLEAN_PLAIN_TEXT_RULE}"
-
-        async def _run_voice():
-            return await asyncio.to_thread(
-                client.models.generate_content,
-                model=TEXT_MODEL,
-                contents=[
-                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
-                    "User ne voice note bheja hai. Uski baat samajh kar sirf in-character short roleplay reply do.",
-                ],
-                config=types.GenerateContentConfig(
-                    system_instruction=full_sys,
-                    temperature=0.88,
-                ),
-            )
-
-        try:
-            resp = await asyncio.wait_for(
-                _run_with_action(update, ChatAction.RECORD_VOICE, _run_voice()),
-                timeout=GEMINI_TIMEOUT_SEC,
-            )
-            raw = clean_text(resp.text or "")
-            cleaned_raw = re.sub(r"\b(machis|మాచిస్)\b", display_name, raw or "", flags=re.IGNORECASE)
-            reply = sanitize_brand_text(
-                clean_roleplay_reply(cleaned_raw, display_name, custom_name=custom_name),
-                persona_replacement=display_name,
-            )
-            if not reply:
-                reply = f"Main {display_name} hoon... awaaz thodi halka aayi, phir se bolo?"
-        except Exception as exc:
-            logger.error("Voice roleplay error: %s", exc)
-            await update.message.reply_text("Voice sunne mein dikkat aayi, ek baar phir bhejo.")
-            return
-        hist.append("User: [voice]")
-        hist.append(f"{display_name}: {reply}")
-        ROLEPLAY_HIST[uid] = hist[-6:]
-        await log_activity(context, update, "VOICE_ROLEPLAY", reply)
-        voice_gender = get_character_gender(char_key)
-        audio_out = await _text_to_voice_bytes(reply, lang_code, gender=voice_gender)
-        if audio_out:
-            bio = io.BytesIO(audio_out)
-            bio.name = "reply.mp3"
-            await update.message.reply_voice(voice=bio, caption=reply[:1000])
-        else:
-            await update.message.reply_text(reply[:4000])
-
-
 async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
@@ -1572,6 +1437,11 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mode = USER_MODE.get(uid, "chat")
     logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
     await log_activity(context, update, "TEXT", text)
+    if mode == "image":
+        context.args = text.split()
+        await img_cmd(update, context)
+        USER_MODE[uid] = "chat"
+        return
     if mode == "prompt":
         await _send_prompt_builder_reply(update, uid, text)
         return
@@ -1617,7 +1487,6 @@ def main():
     app.add_handler(PreCheckoutQueryHandler(precheckout_handler))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
     app.add_handler(CallbackQueryHandler(button_callback))
-    app.add_handler(MessageHandler(filters.VOICE, voice_handler))
     app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
     app.run_polling(drop_pending_updates=True)
