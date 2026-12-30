@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import requests
+import base64
 
 from google import genai
 from google.genai import types
@@ -829,12 +830,18 @@ def _generate_stability_image_bytes(final_prompt: str) -> bytes | None:
         resp = requests.post(STABILITY_URL, headers=headers, files=files, timeout=30)
         if resp.status_code == 200 and resp.content:
             return resp.content
+        logger.warning("Stability status=%s body=%s", resp.status_code, resp.text[:200])
     except Exception as exc:
         logger.warning("Stability image fallback failed: %s", exc)
     return None
 
 
 def _generate_gemini_content_image_bytes(contents_payload) -> bytes | None:
+                         if data:
+                        if isinstance(data, str):
+                            return base64.b64decode(data)
+                        return bytes(data)
+
     if client is None:
         return None
     models_to_try = [
