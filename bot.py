@@ -660,51 +660,59 @@ def clean_text(text: str) -> str:
 
 
 def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
+    mode = USER_MODE.get(uid, "chat")
+    lang = get_user_lang(uid)
+    char = get_roleplay_profile(uid)["character"]
+
+    def mark(label: str, active: bool) -> str:
+        return f"✓ {label}" if active else label
+
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("Chat", callback_data="mode:chat"),
-                InlineKeyboardButton("Roleplay", callback_data="mode:roleplay"),
-                InlineKeyboardButton("Prompt", callback_data="mode:prompt"),
+                InlineKeyboardButton(mark("Chat", mode == "chat"), callback_data="mode:chat"),
+                InlineKeyboardButton(mark("Roleplay", mode == "roleplay"), callback_data="mode:roleplay"),
+                InlineKeyboardButton(mark("Prompt", mode == "prompt"), callback_data="mode:prompt"),
             ],
             [
-                InlineKeyboardButton("Create Image", callback_data="mode:image"),
+                InlineKeyboardButton(mark("Create Image", mode == "image"), callback_data="mode:image"),
             ],
             [
-                InlineKeyboardButton("Brother", callback_data="char:brother"),
-                InlineKeyboardButton("Sister", callback_data="char:sister"),
-                InlineKeyboardButton("Father", callback_data="char:father"),
+                InlineKeyboardButton(mark("Brother", char == "brother"), callback_data="char:brother"),
+                InlineKeyboardButton(mark("Sister", char == "sister"), callback_data="char:sister"),
+                InlineKeyboardButton(mark("Father", char == "father"), callback_data="char:father"),
             ],
             [
-                InlineKeyboardButton("Mother", callback_data="char:mother"),
-                InlineKeyboardButton("Aunty", callback_data="char:aunt"),
-                InlineKeyboardButton("Bhabi", callback_data="char:bhabi"),
+                InlineKeyboardButton(mark("Mother", char == "mother"), callback_data="char:mother"),
+                InlineKeyboardButton(mark("Aunty", char == "aunt"), callback_data="char:aunt"),
+                InlineKeyboardButton(mark("Bhabi", char == "bhabi"), callback_data="char:bhabi"),
             ],
             [
-                InlineKeyboardButton("Wife", callback_data="char:wife"),
-                InlineKeyboardButton("Girlfriend", callback_data="char:girlfriend"),
-                InlineKeyboardButton("Boyfriend", callback_data="char:boyfriend"),
+                InlineKeyboardButton(mark("Wife", char == "wife"), callback_data="char:wife"),
+                InlineKeyboardButton(mark("Girlfriend", char == "girlfriend"), callback_data="char:girlfriend"),
+                InlineKeyboardButton(mark("Boyfriend", char == "boyfriend"), callback_data="char:boyfriend"),
             ],
             [
-                InlineKeyboardButton("Lover", callback_data="char:lover"),
-                InlineKeyboardButton("Companion", callback_data="char:companion"),
+                InlineKeyboardButton(mark("Lover", char == "lover"), callback_data="char:lover"),
+                InlineKeyboardButton(mark("Companion", char == "companion"), callback_data="char:companion"),
             ],
             [
                 InlineKeyboardButton(f"1-Day ({DAY_PASS_STARS}★)", callback_data="stars:buy_day"),
                 InlineKeyboardButton(f"Monthly ({STARS_PRICE}★)", callback_data="stars:buy_monthly"),
             ],
             [
-                InlineKeyboardButton("हिंदी", callback_data="lang:hi"),
-                InlineKeyboardButton("తెలుగు", callback_data="lang:te"),
-                InlineKeyboardButton("தமிழ்", callback_data="lang:ta"),
+                InlineKeyboardButton(mark("हिंदी", lang == "hi"), callback_data="lang:hi"),
+                InlineKeyboardButton(mark("తెలుగు", lang == "te"), callback_data="lang:te"),
+                InlineKeyboardButton(mark("தமிழ்", lang == "ta"), callback_data="lang:ta"),
             ],
             [
-                InlineKeyboardButton("ಕನ್ನಡ", callback_data="lang:kn"),
-                InlineKeyboardButton("മലയാളം", callback_data="lang:ml"),
-                InlineKeyboardButton("English", callback_data="lang:en"),
+                InlineKeyboardButton(mark("ಕನ್ನಡ", lang == "kn"), callback_data="lang:kn"),
+                InlineKeyboardButton(mark("മലയാളം", lang == "ml"), callback_data="lang:ml"),
+                InlineKeyboardButton(mark("English", lang == "en"), callback_data="lang:en"),
             ],
         ]
     )
+
 
 
 async def _run_with_action(update: Update, action: ChatAction, coro):
@@ -926,22 +934,7 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Mode, image, character aur language chunein:\n"
-        "/options - Buttons menu\n"
-        "/img <prompt> - Create image\n"
-        "/prompt <text> - Prompt builder\n"
-        "/chat <msg> - Normal chat\n"
-        "/roleplay <msg> - Roleplay\n"
-        "/character <role> [name] - Set character\n"
-        "/name <custom_name> - Custom name\n"
-        "/vibe <deep|romantic|care|flirty|bold>\n"
-        "/lang - Language\n"
-        "/stars & /buy - Limits & Stars pass\n"
-        "/warnings - Link warnings (admin)\n"
-        "/stats - Users count\n"
-        "/repair on|off - Maintenance\n"
-        "/reloadcodes - Reload presets\n"
-        "/reset - Reset memory",
+        f"{BRAND_NAME} ready hai. Option chunein:",
         reply_markup=build_options_keyboard(uid),
     )
 
