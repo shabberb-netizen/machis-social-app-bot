@@ -135,6 +135,25 @@ BOT_TOKEN = (
 ).strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
+import os
+
+
+def get_model_config() -> dict[str, str]:
+    text_model = (
+        os.getenv("GEMINI_TEXT_MODEL")
+        or os.getenv("TEXT_MODEL")
+        or "gemini-3.5-flash-lite"
+    ).strip()
+    image_model = (
+        os.getenv("GEMINI_IMAGE_MODEL")
+        or os.getenv("IMAGE_MODEL")
+        or "imagen-3.0-generate-002"
+    ).strip()
+    return {
+        "text_model": text_model,
+        "image_model": image_model,
+    }
+
 try:
     from model import get_model_config
     _cfg = get_model_config()
