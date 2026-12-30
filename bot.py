@@ -900,9 +900,6 @@ def _generate_swap_dress_bytes(face_bytes: bytes, dress_bytes: bytes) -> bytes |
 
 
 def _generate_photo_prompt_image_bytes(base_bytes: bytes, user_prompt: str) -> bytes | None:
-    """
-    Uses uploaded base photo + user prompt to generate an updated image.
-    """
     payload = [
         types.Part.from_bytes(data=base_bytes, mime_type="image/jpeg"),
         (
@@ -913,7 +910,8 @@ def _generate_photo_prompt_image_bytes(base_bytes: bytes, user_prompt: str) -> b
     img = _generate_gemini_content_image_bytes(payload)
     if img:
         return img
-    return _generate_stability_image_bytes(f"{user_prompt[:600]}, based on uploaded portrait")
+    # Fallback: text-to-image via Stability / Gemini
+    return _generate_image_bytes(f"{user_prompt[:700]}, photorealistic portrait")
 
 
 async def _ensure_quota_or_invoice(update: Update, uid: int) -> bool:
