@@ -861,6 +861,13 @@ async def _send_chat_reply(update: Update, uid: int, text: str):
     reply = await generate_gemini_reply(sys_inst, text, update=update, temperature=0.65)
     await update.message.reply_text(reply[:4000])
 
+        await log_activity(context, update, "IMAGE_TO_PROMPT", prompt_out)
+        await update.message.reply_text(f"Prompt: {prompt_out}"[:4000])
+        if caption:
+            context.args = prompt_out.split()
+            await img_cmd(update, context)
+    except asyncio.TimeoutError:
+
 
 async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
     if not update.message:
