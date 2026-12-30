@@ -135,25 +135,6 @@ BOT_TOKEN = (
 ).strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-import os
-
-
-def get_model_config() -> dict[str, str]:
-    text_model = (
-        os.getenv("GEMINI_TEXT_MODEL")
-        or os.getenv("TEXT_MODEL")
-        or "gemini-3.5-flash-lite"
-    ).strip()
-    image_model = (
-        os.getenv("GEMINI_IMAGE_MODEL")
-        or os.getenv("IMAGE_MODEL")
-        or "imagen-3.0-generate-002"
-    ).strip()
-    return {
-        "text_model": text_model,
-        "image_model": image_model,
-    }
-
 try:
     from model import get_model_config
     _cfg = get_model_config()
@@ -161,7 +142,7 @@ try:
     IMAGE_MODEL = _cfg["image_model"]
 except Exception:
     TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
-    IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
+    IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 CLEAN_PLAIN_TEXT_RULE = (
@@ -195,25 +176,6 @@ def _load_json_dict(path: Path) -> dict:
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
-
-
-def _generate_image_bytes(final_prompt: str) -> bytes | None:
-    stability_bytes = _generate_stability_image_bytes(final_prompt)
-    if stability_bytes:
-        return stability_bytes
-    if client is None:
-        return None
-    try:
-        res = client.models.generate_images(
-            model=IMAGE_MODEL,
-            prompt=final_prompt[:800],
-            config=types.GenerateImagesConfig(number_of_images=1),
-        )
-        if res.generated_images:
-            return res.generated_images[0].image.image_bytes
-    except Exception as exc:
-        logger.warning("Gemini generate_images unsupported/failed: %s", exc)
-    return None
 
 
 def _save_json_dict(path: Path, data: dict) -> None:
@@ -752,7 +714,6 @@ def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
     )
 
 
-
 async def _run_with_action(update: Update, action: ChatAction, coro):
     if not update.message or not update.effective_chat:
         return await coro
@@ -838,20 +799,47 @@ def _generate_stability_image_bytes(final_prompt: str) -> bytes | None:
     return None
 
 
+def _generate_gemini_content_image_bytes(final_prompt: str) -> bytes | None:
+    if client is None:
+        return None
+    models_to_try = [
+        IMAGE_MODEL,
+        "gemini-2.5-flash-image",
+        "gemini-2.0-flash-preview-image-generation",
+    ]
+    seen = set()
+    for m in models_to_try:
+        m = (m or "").strip()
+        if not m or m in seen or "imagen" in m.lower():
+            continue
+        seen.add(m)
+        try:
+            resp = client.models.generate_content(
+                model=m,
+                contents=final_prompt[:800],
+                config=types.GenerateContentConfig(
+                    response_modalities=["IMAGE"],
+                ),
+            )
+            candidates = getattr(resp, "candidates", None) or []
+            for cand in candidates:
+                content = getattr(cand, "content", None)
+                parts = getattr(content, "parts", None) or []
+                for part in parts:
+                    inline = getattr(part, "inline_data", None)
+                    data = getattr(inline, "data", None)
+                    if data:
+                        return data
+        except Exception as exc:
+            logger.warning("Gemini content image failed (%s): %s", m, exc)
+    return None
+
+
 def _generate_image_bytes(final_prompt: str) -> bytes | None:
     stability_bytes = _generate_stability_image_bytes(final_prompt)
     if stability_bytes:
         return stability_bytes
-    if client is None:
-        return None
-     res = client.models.generate_images(
-        model=IMAGE_MODEL,
-        prompt=final_prompt,
-        config=types.GenerateImagesConfig(number_of_images=1),
-    )
-    if res.generated_images:
-        return res.generated_images[0].image.image_bytes
-    return None
+    return _generate_gemini_content_image_bytes(final_prompt)
 
 
 async def _ensure_quota_or_invoice(update: Update, uid: int) -> bool:
@@ -1211,10 +1199,6 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         mode = data.split(":", 1)[1]
         if mode in {"chat", "roleplay", "prompt", "image"}:
             USER_MODE[uid] = mode
-        if mode == "image":
-            await query.message.reply_text(
-                "Image mode ON. Ab apna image prompt bhejein (ya /img <prompt> likhein)."
-            )
     elif data.startswith("char:"):
         char_key = data.split(":", 1)[1]
         save_roleplay_profile(uid, character=char_key)
@@ -1362,10 +1346,12 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             bio.name = "output.jpg"
             await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
             return
-        await update.message.reply_text("Image generate nahi ho saki.")
+        await update.message.reply_text(
+            "Image generate nahi ho saki. Railway mein STABILITY_API_KEY check karein."
+        )
     except Exception as exc:
         logger.error("Image error: %s", exc)
-        await update.message.reply_text(f"Image Error: {exc}")
+        await update.message.reply_text("Image generate karne mein dikkat aayi, dubara try karein.")
 
 
 async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
