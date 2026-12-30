@@ -844,7 +844,7 @@ def _generate_image_bytes(final_prompt: str) -> bytes | None:
         return stability_bytes
     if client is None:
         return None
-    res = client.models.generate_images(
+     res = client.models.generate_images(
         model=IMAGE_MODEL,
         prompt=final_prompt,
         config=types.GenerateImagesConfig(number_of_images=1),
