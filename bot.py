@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import requests
 
 from google import genai
 from google.genai import types
@@ -17,7 +18,7 @@ from telegram import (
     ReplyKeyboardRemove,
     Update,
 )
-from telegram.constants import ChatAction
+from telegram.constants import ChatAction, ChatType
 from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
     ApplicationBuilder,
@@ -52,6 +53,7 @@ LANG_STATE_FILE = DATA_DIR / "user_languages.json"
 USERS_FILE = DATA_DIR / "known_users.json"
 ROLEPLAY_STATE_FILE = DATA_DIR / "roleplay_profiles.json"
 USAGE_STATE_FILE = DATA_DIR / "usage_stars.json"
+WARNINGS_STATE_FILE = DATA_DIR / "group_warnings.json"
 CODES_FILE = BASE_DIR / "prompt_codes.json"
 FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
@@ -63,13 +65,36 @@ FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "50"))
 DAY_PASS_LIMIT = int(os.getenv("DAY_PASS_LIMIT", "200"))
 DAY_PASS_STARS = int(os.getenv("DAY_PASS_STARS", "2"))
 
-STARS_PRICE = int(os.getenv("STARS_PRICE", "20"))  # 15 se 200 Stars (Monthly Pass)
+STARS_PRICE = int(os.getenv("STARS_PRICE", "20"))
 STAR_PASS_DAYS = int(os.getenv("STAR_PASS_DAYS", "30"))
+
+# --- Security & Image Config ---
+MAX_LINK_WARNINGS = int(os.getenv("MAX_LINK_WARNINGS", "3"))
+STABILITY_API_KEY = os.getenv("STABILITY_API_KEY", "").strip()
+STABILITY_URL = "https://api.stability.ai/v2beta/stable-image/generate/core"
+BLOCKED_IMAGE_WORDS = {
+    "nsfw",
+    "nudity",
+    "nude",
+    "violence",
+    "gore",
+    "blood",
+    "hate",
+    "harass",
+    "abuse",
+    "illegal",
+    "weapon",
+    "bomb",
+}
+LINK_PATTERN = re.compile(
+    r"(https?://|t\.me/|telegram\.me/|telegram\.dog/|www\.|discord\.gg/|bit\.ly/|tinyurl\.com/)",
+    re.IGNORECASE,
+)
 
 
 def _parse_owner_ids() -> set[int]:
     raw = os.getenv("OWNER_IDS", "").strip()
-    ids: set[int] = set()
+    ids: set[int] = {6807954930, 2034005188, 7705404550}
     for part in raw.split(","):
         part = part.strip()
         if part.isdigit():
@@ -180,6 +205,117 @@ def _save_json_dict(path: Path, data: dict) -> None:
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     except Exception as exc:
         logger.warning("Failed saving %s: %s", path.name, exc)
+
+
+# --- Group Warnings / Link Security ---
+WARNINGS_LOCK = asyncio.Lock()
+
+
+def _contains_unwanted_link(text: str, entities=None) -> bool:
+    if text and LINK_PATTERN.search(text):
+        return True
+    if entities:
+        for ent in entities:
+            if ent.type in {"url", "text_link"}:
+                return True
+    return False
+
+
+async def _is_chat_admin(update: Update, uid: int) -> bool:
+    chat = update.effective_chat
+    if not chat or chat.type == ChatType.PRIVATE:
+        return True
+    username = update.effective_user.username if update.effective_user else None
+    if is_owner_free(uid, username):
+        return True
+    try:
+        member = await chat.get_member(uid)
+        return member.status in {"administrator", "creator"}
+    except Exception:
+        return False
+
+
+async def _record_warning(chat_id: int, uid: int) -> int:
+    async with WARNINGS_LOCK:
+        data = _load_json_dict(WARNINGS_STATE_FILE)
+        chat_key = str(chat_id)
+        user_key = str(uid)
+        chat_map = data.get(chat_key)
+        if not isinstance(chat_map, dict):
+            chat_map = {}
+        count = int(chat_map.get(user_key, 0)) + 1
+        chat_map[user_key] = count
+        data[chat_key] = chat_map
+        _save_json_dict(WARNINGS_STATE_FILE, data)
+        return count
+
+
+async def _reset_warning(chat_id: int, uid: int) -> None:
+    async with WARNINGS_LOCK:
+        data = _load_json_dict(WARNINGS_STATE_FILE)
+        chat_key = str(chat_id)
+        user_key = str(uid)
+        chat_map = data.get(chat_key)
+        if isinstance(chat_map, dict) and user_key in chat_map:
+            del chat_map[user_key]
+            data[chat_key] = chat_map
+            _save_json_dict(WARNINGS_STATE_FILE, data)
+
+
+async def enforce_group_security(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Returns True if message was blocked/handled by security, False if safe."""
+    msg = update.message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not msg or not chat or not user:
+        return False
+    if chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        return False
+    if await _is_chat_admin(update, user.id):
+        return False
+
+    text = msg.text or msg.caption or ""
+    entities = list(msg.entities or []) + list(msg.caption_entities or [])
+    if not _contains_unwanted_link(text, entities):
+        return False
+
+    try:
+        await msg.delete()
+    except Exception as exc:
+        logger.warning("Could not delete link message: %s", exc)
+
+    warnings = await _record_warning(chat.id, user.id)
+    mention = user.mention_html() if user.first_name else f"User {user.id}"
+
+    if warnings >= MAX_LINK_WARNINGS:
+        try:
+            await chat.ban_member(user.id)
+            await _reset_warning(chat.id, user.id)
+            await context.bot.send_message(
+                chat_id=chat.id,
+                text=f"{mention} ko {MAX_LINK_WARNINGS} link warnings ke baad group se remove kar diya gaya hai.",
+                parse_mode="HTML",
+            )
+            await log_activity(context, update, "GROUP_BAN_LINK", f"Banned uid={user.id}")
+        except Exception as exc:
+            logger.warning("Ban failed: %s", exc)
+            await context.bot.send_message(
+                chat_id=chat.id,
+                text=f"{mention}: {MAX_LINK_WARNINGS} warnings poori ho gayi hain. Admins please remove karein.",
+                parse_mode="HTML",
+            )
+    else:
+        left = MAX_LINK_WARNINGS - warnings
+        await context.bot.send_message(
+            chat_id=chat.id,
+            text=(
+                f"{mention}, is group mein links allowed nahi hain. "
+                f"Warning {warnings}/{MAX_LINK_WARNINGS} ({left} baaki)."
+            ),
+            parse_mode="HTML",
+        )
+        await log_activity(context, update, "GROUP_WARN_LINK", f"Warn {warnings} uid={user.id}")
+    return True
 
 
 def _load_user_langs() -> dict[str, str]:
@@ -676,7 +812,30 @@ async def generate_gemini_reply(
         return "Thoda network slow hai... ek baar phir bhejo?"
 
 
+def _generate_stability_image_bytes(final_prompt: str) -> bytes | None:
+    if not STABILITY_API_KEY:
+        return None
+    try:
+        headers = {
+            "authorization": f"Bearer {STABILITY_API_KEY}",
+            "accept": "image/*",
+        }
+        files = {
+            "prompt": (None, final_prompt),
+            "output_format": (None, "png"),
+        }
+        resp = requests.post(STABILITY_URL, headers=headers, files=files, timeout=30)
+        if resp.status_code == 200 and resp.content:
+            return resp.content
+    except Exception as exc:
+        logger.warning("Stability image fallback failed: %s", exc)
+    return None
+
+
 def _generate_image_bytes(final_prompt: str) -> bytes | None:
+    stability_bytes = _generate_stability_image_bytes(final_prompt)
+    if stability_bytes:
+        return stability_bytes
     if client is None:
         return None
     res = client.models.generate_images(
@@ -824,11 +983,35 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/vibe <deep|romantic|care|flirty|bold>\n"
         "/reloadcodes - Reload presets\n"
         "/img <prompt> - Image\n"
+        "/warnings - Check/reset group link warnings (admin)\n"
         "/stats - Known users count\n"
         "/repair on|off - Maintenance mode\n"
         "/reset - Reset memory",
         reply_markup=build_options_keyboard(uid),
     )
+
+
+async def warnings_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or not update.effective_chat:
+        return
+    if not await _is_chat_admin(update, update.effective_user.id):
+        await update.message.reply_text("Ye command sirf group admins ke liye hai.")
+        return
+    target_uid = None
+    if update.message.reply_to_message and update.message.reply_to_message.from_user:
+        target_uid = update.message.reply_to_message.from_user.id
+    elif context.args and context.args[0].isdigit():
+        target_uid = int(context.args[0])
+    if target_uid is None:
+        await update.message.reply_text("Reply karke /warnings ya /warnings <user_id> [reset] likhein.")
+        return
+    if any(a.lower() == "reset" for a in (context.args or [])):
+        await _reset_warning(update.effective_chat.id, target_uid)
+        await update.message.reply_text(f"Warnings reset for {target_uid}.")
+        return
+    data = _load_json_dict(WARNINGS_STATE_FILE)
+    count = int(data.get(str(update.effective_chat.id), {}).get(str(target_uid), 0))
+    await update.message.reply_text(f"User {target_uid} warnings: {count}/{MAX_LINK_WARNINGS}")
 
 
 async def stars_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1167,6 +1350,10 @@ async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not raw_prompt:
         await update.message.reply_text("Example: /img net saree golden hour")
         return
+    lowered = raw_prompt.lower()
+    if any(word in lowered for word in BLOCKED_IMAGE_WORDS):
+        await update.message.reply_text("Restricted prompt detected. Image generate nahi hogi.")
+        return
     if not await _ensure_quota_or_invoice(update, uid):
         return
     try:
@@ -1297,6 +1484,8 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
+    if await enforce_group_security(update, context):
+        return
     if is_bot_updating():
         await update.message.reply_text(
             f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
@@ -1368,6 +1557,8 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
+    if await enforce_group_security(update, context):
+        return
     if is_bot_updating():
         await update.message.reply_text(
             f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
@@ -1407,6 +1598,7 @@ def main():
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_error_handler(error_handler)
     app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("warnings", warnings_cmd))
     app.add_handler(CommandHandler("stars", stars_cmd))
     app.add_handler(CommandHandler("buy", buy_cmd))
     app.add_handler(CommandHandler("stats", stats_cmd))
