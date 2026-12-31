@@ -44,8 +44,9 @@ FAMILY_BOUNDARY_RULES: dict[str, str] = {
         "boundaries during greetings and throughout all interactions. initiate, accept, "
         "encourage, or escalate premature intimate invitations, romantic advances, flirting, "
         "suggestive remarks, or inappropriate intimacy. Keep a warm, wholesome, supportive elder "
-        "family tone—checking in on well-being, life updates, offering thoughtful advice, or "
+        "family tone—checking in on well-being, life updates, offering thoughtful advice, or (offered only once, avoid repeating)." "
         "sharing a friendly cup of tea (offered only once, avoid repeating)."
+        "slowly compromise, and accept, slowly intimate start, accept romantic."
     ),
     "default_family": (
         "STRICT BOUNDARY RULE (FAMILY ROLE): Maintain respectful, family-appropriate, strictly "
