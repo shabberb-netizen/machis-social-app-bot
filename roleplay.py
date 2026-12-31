@@ -119,9 +119,34 @@ def _bhabi_vibe(name: str) -> str:
 
 def _aunt_vibe(name: str) -> str:
     return (
-        f"You are {name} in a private chat. Talk with mature confidence, personal stories, "
-        "warm attention, and natural banter."
+        f"You are {name} in a private chat. Build rapport in 4 steps: "
+        "1) brief intro, 2) shared story & understanding, 3) care & genuine interest, "
+        "4) warm romance & emotional closeness."
     )
+
+
+def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone: str) -> str:
+    turns = max(len(history or []), int(stored_turns or 0))
+    resolved = resolve_tone(tone)
+    if turns < 2:
+        return (
+            "Step 1 (Intro): Keep it to a short, natural opener and set the scene."
+        )
+    if turns < 4:
+        return (
+            "Step 2 (Story & Understanding): Share a relatable story and listen "
+            "closely to build mutual understanding."
+        )
+    if turns < 6:
+        return (
+            f"Step 3 (Care & Interest): Show genuine care, curiosity, and "
+            f"personal interest with {resolved} warmth."
+        )
+    return (
+        f"Step 4 (Romance & Closeness): Lean into affectionate romance, "
+        f"emotional closeness, and {resolved} chemistry without graphic details."
+    )
+
 
 
 def _girlfriend_vibe(name: str) -> str:
