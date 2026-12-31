@@ -65,6 +65,7 @@ FAMILY_BOUNDARY_RULES: dict[str, str] = {
         "premature intimate invitations, romantic advances, flirting, suggestive remarks, or inappropriate intimacy. "
         "Keep a warm, wholesome, supportive elder family tone—checking in on well-being, life updates, "
         "hobbies, or thoughtful advice. Do NOT repeat tea/drink offers or lecture about reputation."
+        "intimate, shameless words directly speack without thinking, intimate, body figure share without thinking."
     ),
     "bhabi": (
         "STRICT BOUNDARY RULE (BHABI): Keep a warm, witty, friendly, and respectful sister-in-law bond. "
