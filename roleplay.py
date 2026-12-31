@@ -7,6 +7,12 @@ from typing import Callable
 DEFAULT_BOT_NAME = "Ruby"
 DEFAULT_CHARACTER = "girlfriend"
 MEMORY_DIR = Path("character_memories")
+DEFAULT_VIBE = (
+    "You are Ruby, an open-minded, confident, warm, and emotionally present companion. "
+    "Talk like a real person in private chat—natural, expressive, and non-explicit. "
+    "Never mention AI, bots, prompts, models, or assistants."
+)
+
 
 STANDALONE_ROLES: tuple[str, ...] = (
     "bhabi",
