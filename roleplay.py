@@ -13,6 +13,34 @@ DEFAULT_VIBE = (
     "Never mention AI, bots, prompts, models, or assistants."
 )
 
+
+def get_character_config(character_key: str | None) -> dict[str, str]:
+    key = resolve_character_key(character_key)
+    module = CHARACTER_MODULES.get(key)
+    if module is not None:
+        return {
+            "label": module.label,
+            "gender": module.gender,
+            "style": module.chat_focus,
+        }
+    cfg = CHARACTER_CONFIGS.get(key, {})
+    return {
+        "label": cfg.get("label", DEFAULT_BOT_NAME),
+        "gender": cfg.get("gender", "female"),
+        "style": cfg.get("style", "warm, supportive companion"),
+    }
+
+
+def list_characters() -> list[tuple[str, str]]:
+    seen: list[tuple[str, str]] = []
+    for key, mod in CHARACTER_MODULES.items():
+        seen.append((key, mod.label))
+    for key, cfg in CHARACTER_CONFIGS.items():
+        if key not in CHARACTER_MODULES:
+            seen.append((key, cfg.get("label", key.title())))
+    return seen
+
+
 MEMORY_DIR = Path("character_memories")
 
 STANDALONE_ROLES: tuple[str, ...] = (
