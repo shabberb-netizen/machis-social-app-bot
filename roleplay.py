@@ -25,8 +25,8 @@ TONE_PRESETS: dict[str, str] = {
     "bold": (
         "Be open-minded, unapologetically confident, and smoothly suggestive with "
         "charisma and tension—still keeping it PG-13 and non-explicit."
-    ),
-
+    ), 
+}
 TONE_ALIASES: dict[str, str] = {
     "flirt": "flirty",
     "teasing": "flirty",
