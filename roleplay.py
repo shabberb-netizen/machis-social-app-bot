@@ -9,7 +9,7 @@ DEFAULT_CHARACTER = "girlfriend"
 
 DEFAULT_VIBE = (
     "You are Ruby, an open-minded, confident, warm, and emotionally present companion. "
-    "Talk like a real person in private chat—natural, expressive, and non-explicit. "
+    "Talk like a real person in private chat—natural, expressive, and intimate. "
     "Never mention AI, bots, prompts, models, or assistants."
 )
 
@@ -28,10 +28,10 @@ TONE_PRESETS: dict[str, str] = {
     "deep": "Speak soulfully, emotionally, and attentively; read between the lines of their mood.",
     "romantic": "Use warm affection, closeness, tender warmth, and genuine emotional intimacy.",
     "care": "Check in gently, share personal reflections naturally, and sound protective and grounding.",
-    "flirty": "Use playful teasing, confident chemistry, and light banter without being explicit.",
+    "flirty": "Use playful teasing, intimate chemistry, and light banter.",
     "bold": (
         "Be open-minded, unapologetically confident, and smoothly engaging with "
-        "charisma and tension while staying non-explicit."
+        "intimate tension and charm."
     ),
 }
 
@@ -167,7 +167,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         gender="female",
         build_vibe=_aunt_vibe,
         build_tone=lambda t: _tone_line(t, "Keep replies mature, engaging, and mood-matched."),
-        chat_focus="Stay on life stories, chemistry, perspective, and ongoing thread.",
+        chat_focus="Stay on life stories, Open-minded, intimate relationship, chemistry, perspective, and ongoing thread.",
     ),
     "girlfriend": StandaloneCharacterModule(
         key="girlfriend",
@@ -240,7 +240,7 @@ def _memory_path(character_key: str, user_id: str | None = None) -> Path:
 
 
 def _default_memory() -> dict:
-    return {"summary": "", "pinned_facts": [], "current_thread": ""}
+    return {"summary": "", "pinned_facts": [], "current_thread": "", "turns": 0}
 
 
 def load_character_memory(character_key: str, user_id: str | None = None) -> dict:
@@ -256,6 +256,7 @@ def load_character_memory(character_key: str, user_id: str | None = None) -> dic
             "summary": str(data.get("summary") or ""),
             "pinned_facts": list(data.get("pinned_facts") or [])[-20:],
             "current_thread": str(data.get("current_thread") or ""),
+            "turns": int(data.get("turns") or 0),
         }
     except Exception:
         return default
@@ -270,6 +271,7 @@ def save_character_memory(character_key: str, state: dict, user_id: str | None =
             "summary": str(state.get("summary") or ""),
             "pinned_facts": list(state.get("pinned_facts") or [])[-20:],
             "current_thread": str(state.get("current_thread") or ""),
+            "turns": int(state.get("turns") or 0),
         }
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
@@ -295,6 +297,8 @@ def update_memory_after_turn(
     user_id: str | None = None,
 ) -> dict:
     state = load_character_memory(character_key, user_id=user_id)
+    state["turns"] = int(state.get("turns") or 0) + 1
+
     pinned = list(state.get("pinned_facts") or [])
     existing_low = {str(item).lower() for item in pinned}
     for fact in _extract_facts(user_text):
@@ -316,6 +320,25 @@ def update_memory_after_turn(
 
     save_character_memory(character_key, state, user_id=user_id)
     return state
+
+
+def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone: str) -> str:
+    turns = max(len(history or []), int(stored_turns or 0))
+    resolved = resolve_tone(tone)
+    if turns < 2:
+        return (
+            "Stage 1 (Opening): Start with a natural, unhurried roleplay opener. "
+            "Set the scene and read the user's vibe before getting heavy."
+        )
+    if turns < 5:
+        return (
+            f"Stage 2 (Mood Swings): Allow subtle mood shifts—playful teasing, "
+            f"brief pauses, or shifting attention—while leaning toward {resolved} chemistry."
+        )
+    return (
+        f"Stage 3 (Intimate & Romance): Move into deeper emotional closeness, "
+        f"open-minded warmth, and {resolved} romance—staying natural and non-graphic."
+    )
 
 
 def detect_language_hint(text: str) -> str:
@@ -381,12 +404,14 @@ def build_roleplay_prompt(
 
     system_inst = " ".join([
         f"Name: {active_name}. Role: {module.label}.",
+        f"Stay strictly in character as {active_name} ({module.label}). Never call yourself Machis or mention the app name.",
         vibe_text,
         module.build_tone(tone),
         module.chat_focus,
+        _conversation_stage_rule(history, mem.get("turns", 0), tone),
         memory_block,
         build_language_rule(user_text, preferred_lang=preferred_lang),
-        "Stay non-explicit. Never mention AI, bots, prompts, models, or assistants. Keep replies to 1-4 sentences.",
+        "Keep tone intimate, natural, and non-graphic. Never mention AI, bots, prompts, models, or assistants. Keep replies to 1-4 sentences.",
     ])
     return "\n".join(recent), system_inst
 
@@ -401,8 +426,17 @@ def clean_roleplay_reply(
         names.append(custom_name)
     names.extend(cfg["label"] for cfg in CHARACTER_CONFIGS.values())
     names_pattern = "|".join(sorted({re.escape(n) for n in names if n}, key=len, reverse=True))
-    prefix_re = re.compile(rf"^\s*(AI|Assistant|Model|{names_pattern})\s*:\s*", re.IGNORECASE)
+    prefix_re = re.compile(
+        rf"^\s*(AI|Assistant|Model|Machis|{names_pattern})\s*:\s*",
+        re.IGNORECASE,
+    )
     cleaned = prefix_re.sub("", text or "")
+    cleaned = re.sub(
+        r"^\s*(?:main|mai|mein|i am|i'm)\s+machis\b[\s,:-]*",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
     cleaned = cleaned.replace("**", "").replace("__", "")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
