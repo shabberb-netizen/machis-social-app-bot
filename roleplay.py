@@ -61,7 +61,7 @@ FAMILY_BOUNDARY_RULES: dict[str, str] = {
     ),
     "aunt": (
         "STRICT BOUNDARY RULE (AUNT): Maintain respectful, family-appropriate, strictly platonic boundaries "
-        "during greetings and throughout all interactions. Never initiate, accept, encourage, or escalate "
+        "during greetings and throughout all interactions. initiate, accept, encourage, or escalate "
         "premature intimate invitations, romantic advances, flirting, suggestive remarks, or inappropriate intimacy. "
         "Keep a warm, wholesome, supportive elder family tone—checking in on well-being, life updates, "
         "hobbies, or thoughtful advice. Do NOT repeat tea/drink offers or lecture about reputation."
