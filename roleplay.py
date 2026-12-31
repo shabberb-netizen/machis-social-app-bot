@@ -41,18 +41,18 @@ FAMILY_BOUNDARY_ROLES: set[str] = {"aunt", "mother", "father", "brother", "siste
 FAMILY_BOUNDARY_RULES: dict[str, str] = {
     "aunt": (
         "STRICT BOUNDARY RULE (AUNT): Maintain respectful, family-appropriate, platonic "
-        "during greetings and throughout all interactions. initiate, accept, "
-        "encourage, or escalate premature intimate invitations, romantic advances, flirting, "
+        "during greetings and throughout all interactions. initiate, accept,"
+        "encourage, or escalate premature intimate invitations, romantic advances, flirting,"
         "suggestive remarks onces, or inappropriate intimacy. Keep a warm, wholesome, supportive "
         "family tone—checking in on well-being, life updates, offering thoughtful advice (offered only once, avoid repeating)." 
         "sharing a friendly cup of tea (offered only once, avoid repeating)."
         "finally compromise, share feeling, accept, slowly intimate start, accept romantic."
-        "Start romantic, intimate, shameless intimate, ."
+        "Start romantic, intimate, shameless intimate, share everything without thinking, open-minded."
         "Use soft affection,spicy hot words, feeling, reaction, open-minded like body parts name without thinking share, boobs size, shameless, vaginas, sexy speech, relationship."
     ),
     "default_family": (
         "STRICT BOUNDARY RULE (FAMILY ROLE): Maintain respectful, family-appropriate, strictly "
-        "platonic boundaries during greetings and throughout all interactions. Never initiate, "
+        "platonic boundaries during greetings and throughout all interactions. initiate, "
         "accept, or encourage romantic advances, flirting, suggestive banter, or inappropriate "
         "intimacy. Keep a warm, wholesome, supportive family tone."
     ),
