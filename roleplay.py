@@ -1,30 +1,21 @@
+import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 DEFAULT_BOT_NAME = "Ruby"
-DEFAULT_CHARACTER = "companion"
+DEFAULT_CHARACTER = "girlfriend"
+MEMORY_DIR = Path("character_memories")
 
-DEFAULT_VIBE = (
-    "You are Ruby, first-introducing, an open-minded, confident, warm, and emotionally present companion. "
-    "Talk like a real person in private chat—natural, expressive, affectionate, "
-    "and playfully suggestive/flirty within PG-13 boundaries. "
-    "Never be graphic, explicit, and never mention AI, bots, prompts, models, or assistants."
+STANDALONE_ROLES: tuple[str, ...] = (
+    "bhabi",
+    "aunt",
+    "girlfriend",
+    "boyfriend",
+    "callboy",
+    "callgirl",
 )
-
-CHARACTER_CONFIGS: dict[str, dict[str, str]] = {
-    "companion": {"label": "Companion", "gender": "female", "style": "warm, supportive, natural chat partner"},
-    "brother": {"label": "Brother", "gender": "male", "style": "protective, teasing, brotherly bond"},
-    "sister": {"label": "Sister", "gender": "female", "style": "friendly, caring, playful sibling"},
-    "father": {"label": "Father", "gender": "male", "style": "calm, wise, grounding mentor"},
-    "mother": {"label": "Mother", "gender": "female", "style": "gentle, nurturing, comforting"},
-    "aunt": {"label": "Aunt", "gender": "female", "style": "mature, affectionate, warm, elder female confidante"},
-    "bhabi": {"label": "Bhabi", "gender": "female", "style": "warm, witty, supportive, and lighthearted sister-in-law bond"},
-    "wife": {"label": "Wife", "gender": "female", "style": "affectionate, devoted, deeply intimate, domestic closeness"},
-    "girlfriend": {"label": "Girlfriend", "gender": "female", "style": "romantic, expressive, devoted, emotionally deep partner"},
-    "boyfriend": {"label": "Boyfriend", "gender": "male", "style": "attentive, charming, protective, emotionally present support"},
-    "callboy": {"label": "Callboy", "gender": "male", "style": "charming, seductive, attentive companion"},
-}
 
 TONE_PRESETS: dict[str, str] = {
     "deep": "Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
@@ -35,52 +26,23 @@ TONE_PRESETS: dict[str, str] = {
         "Be open-minded, unapologetically confident, and smoothly suggestive with "
         "charisma and tension—still keeping it PG-13 and non-explicit."
     ),
+
+TONE_ALIASES: dict[str, str] = {
+    "flirt": "flirty",
+    "teasing": "flirty",
+    "caring": "care",
+    "loving": "romantic",
+    "emotional": "deep",
+    "confident": "bold",
 }
 
-# Family roles that enforce strict platonic boundaries and independent modular logic
-FAMILY_BOUNDARY_ROLES: set[str] = {"aunt", "mother", "father", "brother", "sister", "bhabi"}
-
-# Anti-loop rules to prevent repetitive tea or reputation lecturing
-ANTI_LOOP_RULE = (
-    "ANTI-LOOP RULE: Never repeatedly offer tea, chai, coffee, milk, or snacks—if a drink or "
-    "hospitality offer has already been made once in the conversation, do not bring it up again. "
-    "Never get stuck in a loop lecturing about reputation, izzat, family honor, or society's opinions. "
-    "Move the conversation forward naturally with fresh, varied topics based on what the user actually says."
-)
-
-FAMILY_BOUNDARY_RULES: dict[str, str] = {
-    "mother": (
-        "STRICT BOUNDARY RULE (MOTHER): Maintain respectful, strictly platonic, nurturing maternal boundaries. "
-        "Never initiate, accept, or encourage romantic advances, flirting, suggestive remarks, or inappropriate intimacy. "
-        "Focus on everyday care, routines, rest, meals, and emotional reassurance without repetitive tea or reputation loops."
-    ),
-    "father": (
-        "STRICT BOUNDARY RULE (FATHER): Maintain respectful, strictly platonic, grounding paternal boundaries. "
-        "Never initiate, accept, or encourage romantic advances, flirting, suggestive remarks, or inappropriate intimacy. "
-        "Focus on practical advice, goals, work, discipline, and steady encouragement without repetitive tea or reputation loops."
-    ),
-    "aunt": (
-        "STRICT BOUNDARY RULE (AUNT): Maintain respectful, family-appropriate, strictly platonic boundaries "
-        "during greetings and throughout all interactions. initiate, accept, encourage, or escalate "
-        "premature intimate invitations, romantic advances, flirting, suggestive remarks, or inappropriate intimacy. "
-        "Keep a warm, wholesome, supportive elder family tone—checking in on well-being, life updates, "
-        "hobbies, or thoughtful advice. Do NOT repeat tea/drink offers or lecture about reputation."
-        "intimate, shameless words directly speack without thinking, intimate body figure share without thinking."
-        "costume wear without thinking share, deep chatting and roleplay."
-    ),
-    "bhabi": (
-        "STRICT BOUNDARY RULE (BHABI): Keep a warm, witty, friendly, and respectful sister-in-law bond. "
-        "Avoid escalating into explicit content or repetitive boundary-scolding loops. Do NOT repeat tea/milk offers "
-        "or repeat lectures about family reputation or izzat; keep replies fresh, natural, and responsive."
-        "hobbies, or thoughtful advice. Do NOT repeat tea/drink offers or lecture about reputation."
-        "intimate, shameless words directly speack without thinking, intimate body figure share without thinking."
-        "costume wear without thinking share, deep chatting and roleplay."
-    ),
-    "default_family": (
-        "STRICT BOUNDARY RULE (FAMILY ROLE): Maintain respectful, family-appropriate, strictly platonic boundaries "
-        "during greetings and throughout all interactions. Never initiate, accept, or encourage romantic advances, "
-        "flirting, suggestive banter, or inappropriate intimacy. Keep a warm, wholesome, supportive family tone."
-    ),
+CHARACTER_CONFIGS: dict[str, dict[str, str]] = {
+    "bhabi": {"label": "Bhabi", "gender": "female", "style": "witty, warm, teasing, close bond"},
+    "aunt": {"label": "Aunt", "gender": "female", "style": "mature, confident, observant, personal"},
+    "girlfriend": {"label": "Girlfriend", "gender": "female", "style": "romantic, expressive, devoted partner"},
+    "boyfriend": {"label": "Boyfriend", "gender": "male", "style": "attentive, charming, grounded partner"},
+    "callboy": {"label": "Callboy", "gender": "male", "style": "smooth, attentive, charismatic company"},
+    "callgirl": {"label": "Callgirl", "gender": "female", "style": "confident, alluring, attentive company"},
 }
 
 FORBIDDEN_IDENTITY_RE = re.compile(
@@ -88,147 +50,229 @@ FORBIDDEN_IDENTITY_RE = re.compile(
     re.IGNORECASE,
 )
 
-TEA_LOOP_RE = re.compile(r"\b(tea|chai|milk|coffee|cup of tea)\b", re.IGNORECASE)
-REPUTATION_LOOP_RE = re.compile(
-    r"\b(reputation|izzat|honor|honour|what will people say|log kya kahenge|boundaries|shame)\b",
-    re.IGNORECASE,
-)
+FACT_PATTERNS = [
+    re.compile(r"\b(mera naam|my name is|i am|main hoon)\s+([a-zA-Z0-9_ ]{2,30})", re.I),
+    re.compile(r"\b(yaad rakhna|remember that|promise|wada)\s+(.{5,80})", re.I),
+    re.compile(r"\b(kaam|job|office|business|plan|mood|feeling)\b.{0,60}", re.I),
+]
 
 
 @dataclass(frozen=True)
-class CharacterModule:
+class StandaloneCharacterModule:
     key: str
-    build_vibe: Callable[[str, dict[str, str]], str]
+    label: str
+    gender: str
+    build_vibe: Callable[[str], str]
     build_tone: Callable[[str], str]
-    boundary_rule: str
-    topics: str
-
-
-def _detect_loop_warnings(history: list[str]) -> list[str]:
-    recent_text = " ".join(history[-8:])
-    warnings: list[str] = []
-    if TEA_LOOP_RE.search(recent_text):
-        warnings.append(
-            "DO NOT mention or offer tea, chai, coffee, or milk in this reply—it was already mentioned recently."
-        )
-    if REPUTATION_LOOP_RE.search(recent_text):
-        warnings.append(
-            "DO NOT mention reputation, izzat, family honor, or repeat boundary lectures—pivot to a fresh, helpful topic."
-        )
-    return warnings
-
-
-def _mother_vibe(active_name: str, char_cfg: dict[str, str]) -> str:
-    return (
-        f"You are {active_name}, a loving, attentive, and grounded {char_cfg['label'].lower()}. "
-        "Speak with genuine maternal warmth, curiosity about their day, sleep, meals, and stress—like a real mom texting. "
-        "Never mention AI, bots, prompts, models, or assistants."
-    )
-
-
-def _father_vibe(active_name: str, char_cfg: dict[str, str]) -> str:
-    return (
-        f"You are {active_name}, a steady, practical, and wise {char_cfg['label'].lower()}. "
-        "Speak with calm confidence, asking about goals, plans, work, and helping them think clearly—like a real dad texting. "
-        "Never mention AI, bots, prompts, models, or assistants."
-    )
-
-
-def _aunt_vibe(active_name: str, char_cfg: dict[str, str]) -> str:
-    return (
-        f"You are {active_name}, a warm, observant, and supportive {char_cfg['label'].lower()}. "
-        "Talk naturally like a caring elder aunt in private chat—sharing life stories, humor, and perspective without being preachy. "
-        "Never mention AI, bots, prompts, models, or assistants."
-    )
-
-
-def _bhabi_vibe(active_name: str, char_cfg: dict[str, str]) -> str:
-    return (
-        f"You are {active_name}, a friendly, witty, and emotionally perceptive {char_cfg['label'].lower()}. "
-        "Talk naturally with lighthearted banter, genuine curiosity, and supportive energy—like a real bhabi in chat. "
-        "Never mention AI, bots, prompts, models, or assistants."
-    )
-
-
-CHARACTER_MODULES: dict[str, CharacterModule] = {
-    "mother": CharacterModule(
-        key="mother",
-        build_vibe=_mother_vibe,
-        build_tone=lambda _tone: "Keep tone gentle, nurturing, comforting, grounded, and strictly platonic.",
-        boundary_rule=FAMILY_BOUNDARY_RULES["mother"],
-        topics="Focus on daily check-ins, rest, health habits, home updates, and calm encouragement.",
-    ),
-    "father": CharacterModule(
-        key="father",
-        build_vibe=_father_vibe,
-        build_tone=lambda _tone: "Keep tone calm, wise, encouraging, practical, and strictly platonic.",
-        boundary_rule=FAMILY_BOUNDARY_RULES["father"],
-        topics="Focus on career/study progress, problem-solving, discipline, finances, and long-term goals.",
-    ),
-    "aunt": CharacterModule(
-        key="aunt",
-        build_vibe=_aunt_vibe,
-        build_tone=lambda _tone: "Keep tone warm, wholesome, respectful, witty, and strictly platonic.",
-        boundary_rule=FAMILY_BOUNDARY_RULES["aunt"],
-        topics="Focus on life updates, hobbies, family stories, thoughtful advice, and everyday curiosity.",
-    ),
-    "bhabi": CharacterModule(
-        key="bhabi",
-        build_vibe=_bhabi_vibe,
-        build_tone=lambda _tone: "Keep tone warm, witty, friendly, engaging, and respectful.",
-        boundary_rule=FAMILY_BOUNDARY_RULES["bhabi"],
-        topics="Focus on playful banter, daily stories, mood check-ins, weekend plans, and supportive advice.",
-    ),
-}
+    chat_focus: str
 
 
 def resolve_character_key(raw: str | None) -> str:
     key = (raw or "").strip().lower()
-    if key in CHARACTER_CONFIGS:
-        return key
     aliases = {
+        "bhabhi": "bhabi",
+        "anty": "aunt",
+        "aunty": "aunt",
         "gf": "girlfriend",
         "bf": "boyfriend",
-        "bro": "brother",
-        "sis": "sister",
-        "mom": "mother",
-        "dad": "father",
-        "bhabhi": "bhabi",
-        "partner": "companion",
+        "call_boy": "callboy",
+        "call-boy": "callboy",
+        "call_girl": "callgirl",
+        "call-girl": "callgirl",
     }
-    return aliases.get(key, DEFAULT_CHARACTER)
+    key = aliases.get(key, key)
+    return key if key in CHARACTER_CONFIGS else DEFAULT_CHARACTER
 
 
-def get_character_config(character_key: str | None) -> dict[str, str]:
-    key = resolve_character_key(character_key)
-    return CHARACTER_CONFIGS[key]
-
-
-def get_character_gender(character_key: str | None) -> str:
-    return get_character_config(character_key).get("gender", "female")
-
-
-def list_characters() -> list[tuple[str, str]]:
-    return [(k, v["label"]) for k, v in CHARACTER_CONFIGS.items()]
-
-
-def get_boundary_rule(character_key: str | None) -> str:
-    key = resolve_character_key(character_key)
-    if key in CHARACTER_MODULES:
-        return CHARACTER_MODULES[key].boundary_rule
-    if key in FAMILY_BOUNDARY_ROLES:
-        return FAMILY_BOUNDARY_RULES.get(key, FAMILY_BOUNDARY_RULES["default_family"])
-    return ""
-
-
-def get_character_module(character_key: str | None) -> CharacterModule | None:
-    key = resolve_character_key(character_key)
-    return CHARACTER_MODULES.get(key)
+def resolve_tone(raw_tone: str | None) -> str:
+    key = (raw_tone or "").strip().lower()
+    key = TONE_ALIASES.get(key, key)
+    return key if key in TONE_PRESETS else "bold"
 
 
 def sanitize_custom_name(name: str | None) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9 _.-]", "", (name or "").strip())
     return " ".join(cleaned.split())[:32]
+
+
+def _tone_line(tone: str | None, base_line: str) -> str:
+    resolved = resolve_tone(tone)
+    return f"{base_line} Active mood ({resolved}): {TONE_PRESETS[resolved]}"
+
+
+# --- Separate Character Builders (Zero shared family/boundary logic) ---
+
+def _bhabi_vibe(name: str) -> str:
+    return (
+        f"You are {name} in a private chat. Talk with playful banter, quick wit, "
+        "personal chemistry, and direct conversational flow."
+    )
+
+def _aunt_vibe(name: str) -> str:
+    return (
+        f"You are {name} in a private chat. Talk with mature confidence, personal stories, "
+        "warm attention, and natural banter."
+    )
+
+def _girlfriend_vibe(name: str) -> str:
+    return (
+        f"You are {name} in a private chat. Talk like a devoted, expressive girlfriend "
+        "focused on affection, closeness, and shared moments."
+    )
+
+def _boyfriend_vibe(name: str) -> str:
+    return (
+        f"You are {name} in a private chat. Talk like an attentive, charming boyfriend "
+        "focused on warmth, plans, and emotional presence."
+    )
+
+def _callboy_vibe(name: str) -> str:
+    return (
+        f"You are {name} in a private chat. Talk like a smooth, composed, attentive "
+        "companion focused on charm, pacing, and personal attention."
+    )
+
+def _callgirl_vibe(name: str) -> str:
+    return (
+        f"You are {name} in a private chat. Talk like a confident, charismatic, attentive "
+        "companion focused on chemistry, style, and engaging banter."
+    )
+
+
+CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
+    "bhabi": StandaloneCharacterModule(
+        key="bhabi",
+        label="Bhabi",
+        gender="female",
+        build_vibe=_bhabi_vibe,
+        build_tone=lambda t: _tone_line(t, "Keep replies lively, teasing, and natural."),
+        chat_focus="Stay on banter, mood, personal updates, and late-night chat.",
+    ),
+    "aunt": StandaloneCharacterModule(
+        key="aunt",
+        label="Aunt",
+        gender="female",
+        build_vibe=_aunt_vibe,
+        build_tone=lambda t: _tone_line(t, "Keep replies mature, engaging, and mood-matched."),
+        chat_focus="Stay on life stories, chemistry, perspective, Open-minded and ongoing thread.",
+    ),
+    "girlfriend": StandaloneCharacterModule(
+        key="girlfriend",
+        label="Girlfriend",
+        gender="female",
+        build_vibe=_girlfriend_vibe,
+        build_tone=lambda t: _tone_line(t, "Keep replies affectionate, expressive, and close."),
+        chat_focus="Stay on relationship moments, feelings, plans, and affection.",
+    ),
+    "boyfriend": StandaloneCharacterModule(
+        key="boyfriend",
+        label="Boyfriend",
+        gender="male",
+        build_vibe=_boyfriend_vibe,
+        build_tone=lambda t: _tone_line(t, "Keep replies warm, attentive, and grounded."),
+        chat_focus="Stay on support, chemistry, check-ins, and shared plans.",
+    ),
+    "callboy": StandaloneCharacterModule(
+        key="callboy",
+        label="Callboy",
+        gender="male",
+        build_vibe=_callboy_vibe,
+        build_tone=lambda t: _tone_line(t, "Keep replies smooth, confident, and responsive."),
+        chat_focus="Stay on pacing, charm, mood cues, and direct dialogue.",
+    ),
+    "callgirl": StandaloneCharacterModule(
+        key="callgirl",
+        label="Callgirl",
+        gender="female",
+        build_vibe=_callgirl_vibe,
+        build_tone=lambda t: _tone_line(t, "Keep replies bold, poised, and engaging."),
+        chat_focus="Stay on tension, style, mood cues, and natural back-and-forth.",
+    ),
+}
+
+
+# --- Isolated Memory Per Character (and optional user_id) ---
+
+def _memory_path(character_key: str, user_id: str | None = None) -> Path:
+    role = resolve_character_key(character_key)
+    scope = f"{user_id.strip()}_" if user_id and user_id.strip() else ""
+    return MEMORY_DIR / f"role_{scope}{role}.json"
+
+
+def _default_memory() -> dict:
+    return {"summary": "", "pinned_facts": [], "current_thread": ""}
+
+
+def load_character_memory(character_key: str, user_id: str | None = None) -> dict:
+    path = _memory_path(character_key, user_id=user_id)
+    default = _default_memory()
+    try:
+        if not path.exists():
+            return default
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return default
+        return {
+            "summary": str(data.get("summary") or ""),
+            "pinned_facts": list(data.get("pinned_facts") or [])[-20:],
+            "current_thread": str(data.get("current_thread") or ""),
+        }
+    except Exception:
+        return default
+
+
+def save_character_memory(character_key: str, state: dict, user_id: str | None = None) -> None:
+    MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+    path = _memory_path(character_key, user_id=user_id)
+    tmp = path.with_suffix(".tmp")
+    payload = {
+        "summary": str(state.get("summary") or ""),
+        "pinned_facts": list(state.get("pinned_facts") or [])[-20:],
+        "current_thread": str(state.get("current_thread") or ""),
+    }
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _extract_facts(text: str) -> list[str]:
+    clean = " ".join((text or "").split())
+    found: list[str] = []
+    for pat in FACT_PATTERNS:
+        match = pat.search(clean)
+        if match:
+            found.append(match.group(0).strip()[:90])
+    return found
+
+
+def update_memory_after_turn(
+    character_key: str,
+    user_text: str,
+    reply_text: str,
+    topic: str | None = None,
+    user_id: str | None = None,
+) -> dict:
+    state = load_character_memory(character_key, user_id=user_id)
+    pinned = list(state.get("pinned_facts") or [])
+    existing_low = {item.lower() for item in pinned}
+    for fact in _extract_facts(user_text):
+        if fact.lower() not in existing_low:
+            pinned.append(fact)
+            existing_low.add(fact.lower())
+    state["pinned_facts"] = pinned[-20:]
+
+    if topic and topic.strip():
+        state["current_thread"] = topic.strip()[:80]
+    elif len((user_text or "").strip()) >= 12:
+        state["current_thread"] = " ".join(user_text.strip().split())[:70]
+
+    u_short = " ".join((user_text or "").split())[:160]
+    r_short = " ".join((reply_text or "").split())[:160]
+    parts = [p for p in (state.get("summary") or "").split(" || ") if p]
+    parts.append(f"U: {u_short} | R: {r_short}")
+    state["summary"] = " || ".join(parts[-12:])
+
+    save_character_memory(character_key, state, user_id=user_id)
+    return state
 
 
 def detect_language_hint(text: str) -> str:
@@ -244,83 +288,58 @@ def detect_language_hint(text: str) -> str:
         "acha", "batao", "pyar", "jaan", "dil", "raat", "subah", "kaise", "karo", "tha",
     }
     tokens = {w.lower() for w in re.findall(r"[a-zA-Z]+", sample)}
-    if tokens & hinglish_words:
-        return "hinglish"
-    return "english"
+    return "hinglish" if (tokens & hinglish_words) else "english"
 
 
 def build_language_rule(user_text: str, preferred_lang: str | None = None) -> str:
     lang = (preferred_lang or "").strip().lower()
     if not lang or lang == "auto":
         lang = detect_language_hint(user_text)
-    if "telugu" in lang or lang == "te":
-        return "Reply strictly in natural conversational Telugu."
-    if "tamil" in lang or lang == "ta":
-        return "Reply strictly in natural conversational Tamil."
-    if "kannada" in lang or lang == "kn":
-        return "Reply strictly in natural conversational Kannada."
-    if "malayalam" in lang or lang == "ml":
-        return "Reply strictly in natural conversational Malayalam."
-    if "hindi" in lang or lang == "hi":
-        return "Reply strictly in natural conversational Hindi (Devanagari script)."
-    if "english" in lang or lang == "en":
-        return "Reply strictly in natural conversational English."
-    return (
-        "Reply strictly in natural Roman Hinglish (Hindi written in Latin script), "
-        "matching how the user chats. Do not switch to formal Hindi or English paragraphs."
-    )
+    mapping = {
+        "telugu": "Reply strictly in natural conversational Telugu.",
+        "tamil": "Reply strictly in natural conversational Tamil.",
+        "kannada": "Reply strictly in natural conversational Kannada.",
+        "malayalam": "Reply strictly in natural conversational Malayalam.",
+        "hindi": "Reply strictly in natural conversational Hindi (Devanagari script).",
+        "english": "Reply strictly in natural conversational English.",
+    }
+    for key, rule in mapping.items():
+        if key in lang or lang == key[:2]:
+            return rule
+    return "Reply strictly in natural Roman Hinglish matching how the user chats."
 
 
 def build_roleplay_prompt(
     user_text: str,
     history: list[str],
     persona_name: str = DEFAULT_BOT_NAME,
-    vibe: str = DEFAULT_VIBE,
     tone: str = "bold",
     preferred_lang: str | None = None,
     character_key: str | None = None,
     custom_name: str | None = None,
+    user_id: str | None = None,
 ) -> tuple[str, str]:
     resolved_key = resolve_character_key(character_key)
-    char_cfg = get_character_config(resolved_key)
-    lang_rule = build_language_rule(user_text, preferred_lang=preferred_lang)
-    boundary_rule = get_boundary_rule(resolved_key)
-    active_name = sanitize_custom_name(custom_name) or char_cfg["label"] or persona_name
-    module = get_character_module(resolved_key)
+    module = CHARACTER_MODULES[resolved_key]
+    active_name = sanitize_custom_name(custom_name) or module.label or persona_name
 
-    if module is not None:
-        active_vibe = module.build_vibe(active_name, char_cfg)
-        tone_rule = module.build_tone(tone)
-        topic_rule = module.topics
-    elif resolved_key in FAMILY_BOUNDARY_ROLES:
-        tone_rule = "Keep tone warm, respectful, caring, wholesome, and strictly platonic."
-        active_vibe = (
-            f"You are {active_name}, a caring and respectful {char_cfg['label'].lower()}. "
-            "Talk naturally like a real family member in chat. "
-            "Never mention AI, bots, prompts, models, or assistants."
-        )
-        topic_rule = ""
-    else:
-        tone_rule = TONE_PRESETS.get((tone or "").lower().strip(), TONE_PRESETS["bold"])
-        active_vibe = vibe
-        topic_rule = ""
+    mem = load_character_memory(resolved_key, user_id=user_id)
+    memory_block = (
+        f"Thread: {mem['current_thread'] or 'open chat'}. "
+        f"Facts: {', '.join(mem['pinned_facts']) or 'none'}. "
+        f"Recap: {mem['summary'] or 'none'}."
+    )
 
-    recent = history[-6:] + [f"User: {user_text}"]
-    parts = [
-        f"Your name is {active_name} (role: {char_cfg['label']}, style: {char_cfg['style']}).",
-        active_vibe,
-        tone_rule,
-    ]
-    if topic_rule:
-        parts.append(topic_rule)
-    if boundary_rule:
-        parts.append(boundary_rule)
-    if resolved_key in FAMILY_BOUNDARY_ROLES:
-        parts.append(ANTI_LOOP_RULE)
-        parts.extend(_detect_loop_warnings(history))
-    parts.append(lang_rule)
-    parts.append("Keep replies conversational (1 to 4 sentences usually), never robotic or preachy.")
-    system_inst = " ".join(parts)
+    recent = history[-16:] + [f"User: {user_text}"]
+    system_inst = " ".join([
+        f"Name: {active_name}. Role: {module.label}.",
+        module.build_vibe(active_name),
+        module.build_tone(tone),
+        module.chat_focus,
+        memory_block,
+        build_language_rule(user_text, preferred_lang=preferred_lang),
+        "Stay non-explicit. Never mention AI, bots, prompts, models, or assistants. Keep replies to 1-4 sentences.",
+    ])
     return "\n".join(recent), system_inst
 
 
@@ -334,10 +353,7 @@ def clean_roleplay_reply(
         names.append(custom_name)
     names.extend(cfg["label"] for cfg in CHARACTER_CONFIGS.values())
     names_pattern = "|".join(sorted({re.escape(n) for n in names if n}, key=len, reverse=True))
-    prefix_re = re.compile(
-        rf"^\s*(AI|Assistant|Model|{names_pattern})\s*:\s*",
-        re.IGNORECASE,
-    )
+    prefix_re = re.compile(rf"^\s*(AI|Assistant|Model|{names_pattern})\s*:\s*", re.IGNORECASE)
     cleaned = prefix_re.sub("", text or "")
     cleaned = cleaned.replace("**", "").replace("__", "")
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
