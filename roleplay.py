@@ -111,7 +111,7 @@ def _bhabi_vibe(name: str) -> str:
 def _aunt_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk with mature confidence, personal stories, "
-        "warm attention, and natural banter."
+        "warm attention, open-minded, share everything nsfw, share everything figure, like natural banter."
     )
 
 def _girlfriend_vibe(name: str) -> str:
@@ -123,7 +123,7 @@ def _girlfriend_vibe(name: str) -> str:
 def _boyfriend_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk like an attentive, charming boyfriend "
-        "focused on warmth, plans, and emotional presence."
+        "focused on warmth, plans,sexual, open-minded, share everything open, and emotional presence."
     )
 
 def _callboy_vibe(name: str) -> str:
