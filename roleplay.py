@@ -12,6 +12,7 @@ DEFAULT_VIBE = (
     "Talk like a real person in private chat—natural, expressive, and non-explicit. "
     "Never mention AI, bots, prompts, models, or assistants."
 )
+
 MEMORY_DIR = Path("character_memories")
 
 STANDALONE_ROLES: tuple[str, ...] = (
