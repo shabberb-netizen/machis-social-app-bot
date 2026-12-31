@@ -13,34 +13,6 @@ DEFAULT_VIBE = (
     "Never mention AI, bots, prompts, models, or assistants."
 )
 
-
-def get_character_config(character_key: str | None) -> dict[str, str]:
-    key = resolve_character_key(character_key)
-    module = CHARACTER_MODULES.get(key)
-    if module is not None:
-        return {
-            "label": module.label,
-            "gender": module.gender,
-            "style": module.chat_focus,
-        }
-    cfg = CHARACTER_CONFIGS.get(key, {})
-    return {
-        "label": cfg.get("label", DEFAULT_BOT_NAME),
-        "gender": cfg.get("gender", "female"),
-        "style": cfg.get("style", "warm, supportive companion"),
-    }
-
-
-def list_characters() -> list[tuple[str, str]]:
-    seen: list[tuple[str, str]] = []
-    for key, mod in CHARACTER_MODULES.items():
-        seen.append((key, mod.label))
-    for key, cfg in CHARACTER_CONFIGS.items():
-        if key not in CHARACTER_MODULES:
-            seen.append((key, cfg.get("label", key.title())))
-    return seen
-
-
 MEMORY_DIR = Path("character_memories")
 
 STANDALONE_ROLES: tuple[str, ...] = (
@@ -53,15 +25,16 @@ STANDALONE_ROLES: tuple[str, ...] = (
 )
 
 TONE_PRESETS: dict[str, str] = {
-    "deep": "Speak soulfully,sexuilty, sexy, open-minded, spicy hot sexy words, and attentively; read between the lines of their mood.",
-    "romantic": "Use soft affection,spicy hot words,open-minded like body parts name without thinking share,boobs size, vaginas, sexy speech,relationship, tender warmth, and genuine closeness.",
-    "care": "Check in gently,past love story and past life share, reassure them, and sound protective and grounding.",
-    "flirty": "Use playful teasing, confident chemistry, and light suggestive banter without being explicit.",
+    "deep": "Speak soulfully, emotionally, and attentively; read between the lines of their mood.",
+    "romantic": "Use warm affection, closeness, tender warmth, and genuine emotional intimacy.",
+    "care": "Check in gently, share personal reflections naturally, and sound protective and grounding.",
+    "flirty": "Use playful teasing, confident chemistry, and light banter without being explicit.",
     "bold": (
-        "Be open-minded, unapologetically confident, and smoothly suggestive with "
-        "charisma and tension—still keeping it PG-13 and non-explicit."
-    ), 
+        "Be open-minded, unapologetically confident, and smoothly engaging with "
+        "charisma and tension while staying non-explicit."
+    ),
 }
+
 TONE_ALIASES: dict[str, str] = {
     "flirt": "flirty",
     "teasing": "flirty",
@@ -77,7 +50,7 @@ CHARACTER_CONFIGS: dict[str, dict[str, str]] = {
     "girlfriend": {"label": "Girlfriend", "gender": "female", "style": "romantic, expressive, devoted partner"},
     "boyfriend": {"label": "Boyfriend", "gender": "male", "style": "attentive, charming, grounded partner"},
     "callboy": {"label": "Callboy", "gender": "male", "style": "smooth, attentive, charismatic company"},
-    "callgirl": {"label": "Callgirl", "gender": "female", "style": "confident, alluring, attentive company"},
+    "callgirl": {"label": "Callgirl", "gender": "female", "style": "confident, poised, attentive company"},
 }
 
 FORBIDDEN_IDENTITY_RE = re.compile(
@@ -135,7 +108,7 @@ def _tone_line(tone: str | None, base_line: str) -> str:
     return f"{base_line} Active mood ({resolved}): {TONE_PRESETS[resolved]}"
 
 
-# --- Separate Character Builders (Zero shared family/boundary logic) ---
+# --- Separate Character Builders ---
 
 def _bhabi_vibe(name: str) -> str:
     return (
@@ -143,11 +116,13 @@ def _bhabi_vibe(name: str) -> str:
         "personal chemistry, and direct conversational flow."
     )
 
+
 def _aunt_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk with mature confidence, personal stories, "
-        "warm attention, open-minded, share everything nsfw, share everything figure, like natural banter."
+        "warm attention, and natural banter."
     )
+
 
 def _girlfriend_vibe(name: str) -> str:
     return (
@@ -155,17 +130,20 @@ def _girlfriend_vibe(name: str) -> str:
         "focused on affection, closeness, and shared moments."
     )
 
+
 def _boyfriend_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk like an attentive, charming boyfriend "
-        "focused on warmth, plans,sexual, open-minded, share everything open, and emotional presence."
+        "focused on warmth, plans, openness, and emotional presence."
     )
+
 
 def _callboy_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk like a smooth, composed, attentive "
         "companion focused on charm, pacing, and personal attention."
     )
+
 
 def _callgirl_vibe(name: str) -> str:
     return (
@@ -189,7 +167,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         gender="female",
         build_vibe=_aunt_vibe,
         build_tone=lambda t: _tone_line(t, "Keep replies mature, engaging, and mood-matched."),
-        chat_focus="Stay on life stories, chemistry, perspective, Open-minded and ongoing thread.",
+        chat_focus="Stay on life stories, chemistry, perspective, and ongoing thread.",
     ),
     "girlfriend": StandaloneCharacterModule(
         key="girlfriend",
@@ -226,11 +204,38 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
 }
 
 
+def get_character_config(character_key: str | None) -> dict[str, str]:
+    key = resolve_character_key(character_key)
+    module = CHARACTER_MODULES.get(key)
+    if module is not None:
+        return {
+            "label": module.label,
+            "gender": module.gender,
+            "style": module.chat_focus,
+        }
+    cfg = CHARACTER_CONFIGS.get(key, {})
+    return {
+        "label": cfg.get("label", DEFAULT_BOT_NAME),
+        "gender": cfg.get("gender", "female"),
+        "style": cfg.get("style", "warm, supportive companion"),
+    }
+
+
+def list_characters() -> list[tuple[str, str]]:
+    seen: list[tuple[str, str]] = []
+    for key, mod in CHARACTER_MODULES.items():
+        seen.append((key, mod.label))
+    for key, cfg in CHARACTER_CONFIGS.items():
+        if key not in CHARACTER_MODULES:
+            seen.append((key, cfg.get("label", key.title())))
+    return seen
+
+
 # --- Isolated Memory Per Character (and optional user_id) ---
 
 def _memory_path(character_key: str, user_id: str | None = None) -> Path:
     role = resolve_character_key(character_key)
-    scope = f"{user_id.strip()}_" if user_id and user_id.strip() else ""
+    scope = f"{str(user_id).strip()}_" if user_id is not None and str(user_id).strip() else ""
     return MEMORY_DIR / f"role_{scope}{role}.json"
 
 
@@ -257,16 +262,19 @@ def load_character_memory(character_key: str, user_id: str | None = None) -> dic
 
 
 def save_character_memory(character_key: str, state: dict, user_id: str | None = None) -> None:
-    MEMORY_DIR.mkdir(parents=True, exist_ok=True)
-    path = _memory_path(character_key, user_id=user_id)
-    tmp = path.with_suffix(".tmp")
-    payload = {
-        "summary": str(state.get("summary") or ""),
-        "pinned_facts": list(state.get("pinned_facts") or [])[-20:],
-        "current_thread": str(state.get("current_thread") or ""),
-    }
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    try:
+        MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+        path = _memory_path(character_key, user_id=user_id)
+        tmp = path.with_suffix(".tmp")
+        payload = {
+            "summary": str(state.get("summary") or ""),
+            "pinned_facts": list(state.get("pinned_facts") or [])[-20:],
+            "current_thread": str(state.get("current_thread") or ""),
+        }
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
 
 
 def _extract_facts(text: str) -> list[str]:
@@ -288,7 +296,7 @@ def update_memory_after_turn(
 ) -> dict:
     state = load_character_memory(character_key, user_id=user_id)
     pinned = list(state.get("pinned_facts") or [])
-    existing_low = {item.lower() for item in pinned}
+    existing_low = {str(item).lower() for item in pinned}
     for fact in _extract_facts(user_text):
         if fact.lower() not in existing_low:
             pinned.append(fact)
@@ -353,6 +361,7 @@ def build_roleplay_prompt(
     character_key: str | None = None,
     custom_name: str | None = None,
     user_id: str | None = None,
+    vibe: str | None = None,
 ) -> tuple[str, str]:
     resolved_key = resolve_character_key(character_key)
     module = CHARACTER_MODULES[resolved_key]
@@ -365,10 +374,14 @@ def build_roleplay_prompt(
         f"Recap: {mem['summary'] or 'none'}."
     )
 
-    recent = history[-16:] + [f"User: {user_text}"]
+    recent = list(history or [])[-16:] + [f"User: {user_text}"]
+    vibe_text = module.build_vibe(active_name)
+    if vibe and vibe.strip():
+        vibe_text = f"{vibe_text} Extra note: {vibe.strip()[:180]}"
+
     system_inst = " ".join([
         f"Name: {active_name}. Role: {module.label}.",
-        module.build_vibe(active_name),
+        vibe_text,
         module.build_tone(tone),
         module.chat_focus,
         memory_block,
