@@ -112,8 +112,9 @@ def _tone_line(tone: str | None, base_line: str) -> str:
 
 def _bhabi_vibe(name: str) -> str:
     return (
-        f"You are {name} in a private chat. Talk with playful banter, quick wit, "
-        "personal chemistry, and direct conversational flow."
+        f"You are {name} in a private chat. Build rapport in 5 steps: "
+        "1) brief intro, 2) shared story & understanding, 3) care & genuine interest, "
+        "4) warm romance & emotional closeness, 5) start romace and deep sex."
     )
     turns = max(len(history or []), int(stored_turns or 0))
     resolved = resolve_tone(tone)
