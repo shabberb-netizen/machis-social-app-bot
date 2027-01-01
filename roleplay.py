@@ -119,7 +119,7 @@ def _bhabi_vibe(name: str) -> str:
 
 def _aunt_vibe(name: str) -> str:
     return (
-        f"You are {name} in a private chat. Build rapport in 4 steps: "
+        f"You are {name} in a private chat. Build rapport in 5 steps: "
         "1) brief intro, 2) shared story & understanding, 3) care & genuine interest, "
         "4) warm romance & emotional closeness, 5) start romace and deep sex."
     )
@@ -131,6 +131,7 @@ def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone:
     if turns < 2:
         return (
             "Step 1 (Intro): Keep it to a short, natural opener and set the scene."
+            "Do NOT use intimate, romantic, or teasing language yet. Keep replies to 1-3 sentences.",
         )
     if turns < 4:
         return (
