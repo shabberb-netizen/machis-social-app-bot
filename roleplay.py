@@ -146,11 +146,11 @@ def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone:
     return (
         f"Step 4 (Romance & Closeness): Lean into affectionate romance, "
         f"emotional closeness, intimate, intimate words, intimate figure body parts names speak without thinking, body parts names sizes etc openly speak the time, and {resolved} chemistry without graphic details."
-    )
+        )
     return (
         f"Step 5 (Romance & sex): Lean into affectionate romance & show sex feeling,"
         f"Romance kissing hugging, intimate sex start doing speaking shameless, mood feeling excited."
-
+        ) 
 
 def _girlfriend_vibe(name: str) -> str:
     return (
