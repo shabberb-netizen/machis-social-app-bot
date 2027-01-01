@@ -8,9 +8,11 @@ import logging
 import os
 from pathlib import Path
 import re
+import time
 import requests
 
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 from telegram import (
     InlineKeyboardButton,
@@ -596,11 +598,11 @@ IMAGE_MENU_OPEN: dict[int, bool] = {}
 
 def _reset_image_studio(uid: int) -> None:
     IMAGE_STUDIO_STATE[uid] = {
-        "submode": None,       # "prompt" | "swap"
-        "stage": None,         # "prompt_wait_photo" | "prompt_wait_text" | "swap_wait_face" | "swap_wait_dress"
-        "base_photo": None,    # bytes
-        "face_photo": None,    # bytes
-        "dress_photo": None,   # bytes
+        "submode": None,
+        "stage": None,
+        "base_photo": None,
+        "face_photo": None,
+        "dress_photo": None,
     }
 
 
@@ -783,22 +785,41 @@ async def _run_with_action(update: Update, action: ChatAction, coro):
 def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str:
     if client is None:
         return "GEMINI_API_KEY missing hai Railway Variables mein."
-    try:
-        resp = client.models.generate_content(
-            model=TEXT_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_inst + CLEAN_PLAIN_TEXT_RULE,
-                temperature=temperature,
-            ),
-        )
-        return clean_text(resp.text or "") or f"Hmm, {BRAND_NAME} ko ek second do... phir se bolo?"
-    except Exception as exc:
-        logger.exception("Roleplay LLM failed: %s", exc)
-        err_str = str(exc)
-        if "RESOURCE_EXHAUSTED" in err_str or "429" in err_str:
-            return f"Thoda traffic zyada hai, kripya kuch samay baad dubara try karein. ({type(exc).__name__})"
-        return f"Connection mein thodi dikkat aayi, ek baar phir bhejo? ({type(exc).__name__})"
+
+    cfg = types.GenerateContentConfig(
+        system_instruction=system_inst + CLEAN_PLAIN_TEXT_RULE,
+        temperature=temperature,
+    )
+
+    last_exc = None
+    for attempt in range(3):
+        try:
+            resp = client.models.generate_content(
+                model=TEXT_MODEL,
+                contents=prompt,
+                config=cfg,
+            )
+            return clean_text(resp.text or "") or f"Hmm, {BRAND_NAME} ko ek second do... phir se bolo?"
+        except genai_errors.ClientError as exc:
+            last_exc = exc
+            code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            logger.exception("Gemini ClientError (code=%s attempt=%s): %s", code, attempt + 1, exc)
+            if code == 429 and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            if code == 429 or "RESOURCE_EXHAUSTED" in str(exc):
+                return "Thoda traffic zyada hai, kripya kuch samay baad dubara try karein."
+            return "Request mein thodi dikkat aayi, ek baar phir bhejo?"
+        except Exception as exc:
+            last_exc = exc
+            logger.exception("Roleplay LLM failed (attempt=%s): %s", attempt + 1, exc)
+            err_str = str(exc)
+            if "RESOURCE_EXHAUSTED" in err_str or "429" in err_str:
+                return "Thoda traffic zyada hai, kripya kuch samay baad dubara try karein."
+            return "Connection mein thodi dikkat aayi, ek baar phir bhejo?"
+
+    logger.error("Gemini retries exhausted: %s", last_exc)
+    return "Thoda traffic zyada hai, kripya kuch samay baad dubara try karein."
 
 
 async def generate_gemini_reply(
@@ -887,10 +908,6 @@ def _generate_image_bytes(final_prompt: str) -> bytes | None:
 
 
 def _generate_swap_dress_bytes(face_bytes: bytes, dress_bytes: bytes) -> bytes | None:
-    """
-    First image = Original Face (must remain unchanged).
-    Second image = Dress reference (copy/transfer outfit onto the first person).
-    """
     if client is None:
         return None
     instruction = (
@@ -1561,7 +1578,6 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     st = IMAGE_STUDIO_STATE.get(uid) or {}
     stage = st.get("stage")
 
-    # 1) Create Image -> Prompt flow: first ask photo, then prompt
     if USER_MODE.get(uid) == "image" and stage == "prompt_wait_photo":
         st["base_photo"] = img_bytes
         st["stage"] = "prompt_wait_text"
@@ -1571,7 +1587,6 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # 2) Create Image -> Swap flow: 1st = Original Face, 2nd = Dress
     if USER_MODE.get(uid) == "image" and stage == "swap_wait_face":
         st["face_photo"] = img_bytes
         st["stage"] = "swap_wait_dress"
@@ -1615,7 +1630,6 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             USER_MODE[uid] = "chat"
         return
 
-    # Default image-to-prompt behavior
     if not await _ensure_quota_or_invoice(update, uid):
         return
     caption = (update.message.caption or "").strip()
