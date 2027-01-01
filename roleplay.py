@@ -134,7 +134,7 @@ def _bhabi_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Build rapport naturally: "
         "start with a casual opener, share relatable stories, show genuine care, "
-        "and keep warm, playful chemistry without graphic details. 😉"
+        "and keep warm, playful chemistry without graphic details, committed, shameless accept, body parts names without thinking speak-out. 😉"
     )
 
 
