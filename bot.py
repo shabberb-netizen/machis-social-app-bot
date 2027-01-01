@@ -41,6 +41,7 @@ from roleplay import (
     looks_robotic,
     resolve_character_key,
     sanitize_custom_name,
+    update_memory_after_turn,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -793,11 +794,11 @@ def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str
         )
         return clean_text(resp.text or "") or f"Hmm, {BRAND_NAME} ko ek second do... phir se bolo?"
     except Exception as exc:
-        logger.error("Gemini error: %s", exc)
+        logger.exception("Roleplay LLM failed: %s", exc)
         err_str = str(exc)
         if "RESOURCE_EXHAUSTED" in err_str or "429" in err_str:
-            return "Thoda traffic zyada hai, kripya kuch samay baad dubara try karein."
-        return "Connection mein thodi dikkat aayi, ek baar phir bhejo?"
+            return f"Thoda traffic zyada hai, kripya kuch samay baad dubara try karein. ({type(exc).__name__})"
+        return f"Connection mein thodi dikkat aayi, ek baar phir bhejo? ({type(exc).__name__})"
 
 
 async def generate_gemini_reply(
@@ -998,6 +999,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
             preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
             character_key=char_key,
             custom_name=custom_name,
+            user_id=str(uid),
         )
         system_inst = (
             f"{build_gemini_system_instruction('roleplay', lang_code, display_name)} {system_inst}"
@@ -1024,6 +1026,15 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         hist.append(f"User: {text}")
         hist.append(f"{display_name}: {reply}")
         ROLEPLAY_HIST[uid] = hist[-6:]
+        try:
+            update_memory_after_turn(
+                character_key=char_key,
+                user_text=text,
+                reply_text=reply,
+                user_id=str(uid),
+            )
+        except Exception as mem_exc:
+            logger.warning("Roleplay memory update failed: %s", mem_exc)
         await update.message.reply_text(reply[:4000])
 
 
