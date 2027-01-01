@@ -1,5 +1,4 @@
 import asyncio
-import base64
 from collections import defaultdict
 from datetime import datetime, timezone
 import io
@@ -9,7 +8,6 @@ import os
 from pathlib import Path
 import re
 import time
-import requests
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -39,7 +37,6 @@ from roleplay import (
     build_roleplay_prompt,
     clean_roleplay_reply,
     get_character_config,
-    list_characters,
     looks_robotic,
     resolve_character_key,
     sanitize_custom_name,
@@ -70,28 +67,45 @@ DAY_PASS_STARS = int(os.getenv("DAY_PASS_STARS", "2"))
 STARS_PRICE = int(os.getenv("STARS_PRICE", "20"))
 STAR_PASS_DAYS = int(os.getenv("STAR_PASS_DAYS", "30"))
 
-# --- Security & Image Config ---
+# --- Security Config ---
 MAX_LINK_WARNINGS = int(os.getenv("MAX_LINK_WARNINGS", "3"))
-STABILITY_API_KEY = os.getenv("STABILITY_API_KEY", "").strip()
-STABILITY_URL = "https://api.stability.ai/v2beta/stable-image/generate/core"
-BLOCKED_IMAGE_WORDS = {
-    "nsfw",
-    "nudity",
-    "nude",
-    "violence",
-    "gore",
-    "blood",
-    "hate",
-    "harass",
-    "abuse",
-    "illegal",
-    "weapon",
-    "bomb",
-}
 LINK_PATTERN = re.compile(
     r"(https?://|t\.me/|telegram\.me/|telegram\.dog/|www\.|discord\.gg/|bit\.ly/|tinyurl\.com/)",
     re.IGNORECASE,
 )
+
+# --- Roleplay Gender Menus (Brother, Father, Mother removed) ---
+MALE_USER_ROLES = [
+    ("Aunty", "aunt"),
+    ("Bhabi", "bhabi"),
+    ("Callgirl", "callgirl"),
+    ("Girlfriend", "girlfriend"),
+    ("Wife", "wife"),
+]
+
+FEMALE_USER_ROLES = [
+    ("Boyfriend", "boyfriend"),
+    ("Callboy", "callboy"),
+    ("Husband", "husband"),
+    ("Sasurji", "sasurji"),
+    ("Uncle", "uncle"),
+]
+
+ROLE_LABELS = {
+    "aunt": "Aunty",
+    "bhabi": "Bhabi",
+    "callgirl": "Callgirl",
+    "girlfriend": "Girlfriend",
+    "wife": "Wife",
+    "boyfriend": "Boyfriend",
+    "callboy": "Callboy",
+    "husband": "Husband",
+    "sasurji": "Sasurji",
+    "uncle": "Uncle",
+    "sister": "Sister",
+    "lover": "Lover",
+    "companion": "Companion",
+}
 
 
 def _parse_owner_ids() -> set[int]:
@@ -143,10 +157,8 @@ try:
     from model import get_model_config
     _cfg = get_model_config()
     TEXT_MODEL = _cfg["text_model"]
-    IMAGE_MODEL = _cfg["image_model"]
 except Exception:
     TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
-    IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 CLEAN_PLAIN_TEXT_RULE = (
@@ -154,6 +166,15 @@ CLEAN_PLAIN_TEXT_RULE = (
 )
 GEMINI_TIMEOUT_SEC = 25.0
 prompt_engine = PromptEngine(CODES_FILE if CODES_FILE.exists() else FALLBACK_CODES_FILE)
+
+
+def _role_label(char_key: str) -> str:
+    if char_key in ROLE_LABELS:
+        return ROLE_LABELS[char_key]
+    try:
+        return get_character_config(char_key)["label"]
+    except Exception:
+        return char_key.capitalize()
 
 
 def _current_day_key() -> str:
@@ -344,7 +365,15 @@ def get_roleplay_profile(uid: int) -> dict[str, str]:
     prof = _load_roleplay_profiles().get(str(uid), {})
     if not isinstance(prof, dict):
         prof = {}
-    char_key = resolve_character_key(prof.get("character") or DEFAULT_CHARACTER)
+    raw_char = (prof.get("character") or "girlfriend").strip().lower()
+    if raw_char in {"brother", "father", "mother"}:
+        raw_char = "girlfriend"
+    if raw_char in ROLE_LABELS:
+        char_key = raw_char
+    else:
+        char_key = resolve_character_key(raw_char or DEFAULT_CHARACTER)
+        if char_key in {"brother", "father", "mother"}:
+            char_key = "girlfriend"
     custom_name = sanitize_custom_name(prof.get("name"))
     return {"character": char_key, "name": custom_name}
 
@@ -355,7 +384,14 @@ def save_roleplay_profile(
     all_profiles = _load_roleplay_profiles()
     current = get_roleplay_profile(uid)
     if character is not None:
-        current["character"] = resolve_character_key(character)
+        cleaned_key = character.strip().lower()
+        if cleaned_key in {"brother", "father", "mother"}:
+            cleaned_key = "girlfriend"
+        if cleaned_key in ROLE_LABELS:
+            current["character"] = cleaned_key
+        else:
+            resolved = resolve_character_key(cleaned_key)
+            current["character"] = "girlfriend" if resolved in {"brother", "father", "mother"} else resolved
     if name is not None:
         current["name"] = sanitize_custom_name(name)
     all_profiles[str(uid)] = current
@@ -548,7 +584,7 @@ async def send_monthly_pass_invoice(message_target, uid: int) -> None:
     await message_target.reply_invoice(
         title=f"{BRAND_NAME} Monthly Access",
         description=(
-            f"{STARS_PRICE} Telegram Stars se {STAR_PASS_DAYS} din unlimited chat, roleplay aur image unlock karein."
+            f"{STARS_PRICE} Telegram Stars se {STAR_PASS_DAYS} din unlimited chat aur roleplay unlock karein."
         ),
         payload=f"stars_monthly:{uid}:{_current_day_key()}",
         provider_token="",
@@ -590,20 +626,9 @@ USER_TONE: dict[int, str] = {}
 ROLEPLAY_HIST: dict[int, list[str]] = {}
 USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
-# Image Studio State:
-# stage: None | "prompt_wait_photo" | "prompt_wait_text" | "swap_wait_face" | "swap_wait_dress"
-IMAGE_STUDIO_STATE: dict[int, dict] = {}
-IMAGE_MENU_OPEN: dict[int, bool] = {}
-
-
-def _reset_image_studio(uid: int) -> None:
-    IMAGE_STUDIO_STATE[uid] = {
-        "submode": None,
-        "stage": None,
-        "base_photo": None,
-        "face_photo": None,
-        "dress_photo": None,
-    }
+# Roleplay menu state: None | "gender_select" | "male_roles" | "female_roles"
+ROLEPLAY_MENU_STAGE: dict[int, str | None] = {}
+USER_GENDER: dict[int, str | None] = {}
 
 
 async def log_activity(
@@ -682,79 +707,85 @@ def clean_text(text: str) -> str:
     return sanitize_brand_text(text).strip()
 
 
-def build_image_studio_keyboard(uid: int) -> InlineKeyboardMarkup:
-    st = IMAGE_STUDIO_STATE.get(uid) or {}
-    sub = st.get("submode")
+def _language_rows(lang: str) -> list[list[InlineKeyboardButton]]:
     mark = lambda label, active: f"✓ {label}" if active else label
-    return InlineKeyboardMarkup(
+    return [
         [
-            [
-                InlineKeyboardButton(mark("Prompt", sub == "prompt"), callback_data="imgstudio:prompt"),
-                InlineKeyboardButton(mark("Swap", sub == "swap"), callback_data="imgstudio:swap"),
-            ],
-            [
-                InlineKeyboardButton("Back to Menu", callback_data="imgstudio:back"),
-            ],
+            InlineKeyboardButton(mark("हिंदी", lang == "hi"), callback_data="lang:hi"),
+            InlineKeyboardButton(mark("తెలుగు", lang == "te"), callback_data="lang:te"),
+            InlineKeyboardButton(mark("தமிழ்", lang == "ta"), callback_data="lang:ta"),
+        ],
+        [
+            InlineKeyboardButton(mark("ಕನ್ನಡ", lang == "kn"), callback_data="lang:kn"),
+            InlineKeyboardButton(mark("മലയാളം", lang == "ml"), callback_data="lang:ml"),
+            InlineKeyboardButton(mark("English", lang == "en"), callback_data="lang:en"),
+        ],
+    ]
+
+
+def build_roleplay_keyboard(uid: int) -> InlineKeyboardMarkup:
+    stage = ROLEPLAY_MENU_STAGE.get(uid) or "gender_select"
+    gender = USER_GENDER.get(uid)
+    char = get_roleplay_profile(uid)["character"]
+    lang = get_user_lang(uid)
+    mark = lambda label, active: f"✓ {label}" if active else label
+
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(mark("Male", gender == "male"), callback_data="rpgender:male"),
+            InlineKeyboardButton(mark("Female", gender == "female"), callback_data="rpgender:female"),
         ]
-    )
+    ]
+
+    if stage == "male_roles":
+        rows.append([
+            InlineKeyboardButton(mark("Aunty", char == "aunt"), callback_data="char:aunt"),
+            InlineKeyboardButton(mark("Bhabi", char == "bhabi"), callback_data="char:bhabi"),
+            InlineKeyboardButton(mark("Callgirl", char == "callgirl"), callback_data="char:callgirl"),
+        ])
+        rows.append([
+            InlineKeyboardButton(mark("Girlfriend", char == "girlfriend"), callback_data="char:girlfriend"),
+            InlineKeyboardButton(mark("Wife", char == "wife"), callback_data="char:wife"),
+        ])
+    elif stage == "female_roles":
+        rows.append([
+            InlineKeyboardButton(mark("Boyfriend", char == "boyfriend"), callback_data="char:boyfriend"),
+            InlineKeyboardButton(mark("Callboy", char == "callboy"), callback_data="char:callboy"),
+            InlineKeyboardButton(mark("Husband", char == "husband"), callback_data="char:husband"),
+        ])
+        rows.append([
+            InlineKeyboardButton(mark("Sasurji", char == "sasurji"), callback_data="char:sasurji"),
+            InlineKeyboardButton(mark("Uncle", char == "uncle"), callback_data="char:uncle"),
+        ])
+
+    rows.append([
+        InlineKeyboardButton("Back to Menu", callback_data="rp:back"),
+    ])
+    rows.extend(_language_rows(lang))
+    return InlineKeyboardMarkup(rows)
 
 
 def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
-    if IMAGE_MENU_OPEN.get(uid):
-        return build_image_studio_keyboard(uid)
-
     mode = USER_MODE.get(uid, "chat")
+    if mode == "roleplay" and ROLEPLAY_MENU_STAGE.get(uid) in {"gender_select", "male_roles", "female_roles"}:
+        return build_roleplay_keyboard(uid)
+
     lang = get_user_lang(uid)
-    char = get_roleplay_profile(uid)["character"]
+    mark = lambda label, active: f"✓ {label}" if active else label
 
-    def mark(label: str, active: bool) -> str:
-        return f"✓ {label}" if active else label
-
-    return InlineKeyboardMarkup(
+    rows: list[list[InlineKeyboardButton]] = [
         [
-            [
-                InlineKeyboardButton(mark("Chat", mode == "chat"), callback_data="mode:chat"),
-                InlineKeyboardButton(mark("Roleplay", mode == "roleplay"), callback_data="mode:roleplay"),
-                InlineKeyboardButton(mark("Prompt", mode == "prompt"), callback_data="mode:prompt"),
-            ],
-            [
-                InlineKeyboardButton(mark("Create Image", mode == "image"), callback_data="mode:image"),
-            ],
-            [
-                InlineKeyboardButton(mark("Brother", char == "brother"), callback_data="char:brother"),
-                InlineKeyboardButton(mark("Sister", char == "sister"), callback_data="char:sister"),
-                InlineKeyboardButton(mark("Father", char == "father"), callback_data="char:father"),
-            ],
-            [
-                InlineKeyboardButton(mark("Mother", char == "mother"), callback_data="char:mother"),
-                InlineKeyboardButton(mark("Aunty", char == "aunt"), callback_data="char:aunt"),
-                InlineKeyboardButton(mark("Bhabi", char == "bhabi"), callback_data="char:bhabi"),
-            ],
-            [
-                InlineKeyboardButton(mark("Wife", char == "wife"), callback_data="char:wife"),
-                InlineKeyboardButton(mark("Girlfriend", char == "girlfriend"), callback_data="char:girlfriend"),
-                InlineKeyboardButton(mark("Boyfriend", char == "boyfriend"), callback_data="char:boyfriend"),
-            ],
-            [
-                InlineKeyboardButton(mark("Lover", char == "lover"), callback_data="char:lover"),
-                InlineKeyboardButton(mark("Companion", char == "companion"), callback_data="char:companion"),
-            ],
-            [
-                InlineKeyboardButton(f"1-Day ({DAY_PASS_STARS}★)", callback_data="stars:buy_day"),
-                InlineKeyboardButton(f"Monthly ({STARS_PRICE}★)", callback_data="stars:buy_monthly"),
-            ],
-            [
-                InlineKeyboardButton(mark("हिंदी", lang == "hi"), callback_data="lang:hi"),
-                InlineKeyboardButton(mark("తెలుగు", lang == "te"), callback_data="lang:te"),
-                InlineKeyboardButton(mark("தமிழ்", lang == "ta"), callback_data="lang:ta"),
-            ],
-            [
-                InlineKeyboardButton(mark("ಕನ್ನಡ", lang == "kn"), callback_data="lang:kn"),
-                InlineKeyboardButton(mark("മലയാളം", lang == "ml"), callback_data="lang:ml"),
-                InlineKeyboardButton(mark("English", lang == "en"), callback_data="lang:en"),
-            ],
-        ]
-    )
+            InlineKeyboardButton(mark("Chat", mode == "chat"), callback_data="mode:chat"),
+            InlineKeyboardButton(mark("Roleplay", mode == "roleplay"), callback_data="mode:roleplay"),
+            InlineKeyboardButton(mark("Prompt", mode == "prompt"), callback_data="mode:prompt"),
+        ],
+        [
+            InlineKeyboardButton(f"1-Day ({DAY_PASS_STARS}★)", callback_data="stars:buy_day"),
+            InlineKeyboardButton(f"Monthly ({STARS_PRICE}★)", callback_data="stars:buy_monthly"),
+        ],
+    ]
+    rows.extend(_language_rows(lang))
+    return InlineKeyboardMarkup(rows)
 
 
 async def _run_with_action(update: Update, action: ChatAction, coro):
@@ -841,104 +872,6 @@ async def generate_gemini_reply(
         return "Thoda network slow hai... ek baar phir bhejo?"
 
 
-def _generate_stability_image_bytes(final_prompt: str) -> bytes | None:
-    if not STABILITY_API_KEY:
-        return None
-    try:
-        headers = {
-            "authorization": f"Bearer {STABILITY_API_KEY}",
-            "accept": "image/*",
-        }
-        files = {
-            "prompt": (None, final_prompt),
-            "output_format": (None, "png"),
-        }
-        resp = requests.post(STABILITY_URL, headers=headers, files=files, timeout=30)
-        if resp.status_code == 200 and resp.content:
-            return resp.content
-        logger.warning("Stability status=%s body=%s", resp.status_code, resp.text[:200])
-    except Exception as exc:
-        logger.warning("Stability image fallback failed: %s", exc)
-    return None
-
-
-def _generate_gemini_content_image_bytes(contents_payload) -> bytes | None:
-    if client is None:
-        return None
-    models_to_try = [
-        IMAGE_MODEL,
-        "gemini-2.5-flash-image",
-        "gemini-2.0-flash-preview-image-generation",
-    ]
-    seen = set()
-    for m in models_to_try:
-        m = (m or "").strip()
-        if not m or m in seen or "imagen" in m.lower():
-            continue
-        seen.add(m)
-        try:
-            resp = client.models.generate_content(
-                model=m,
-                contents=contents_payload,
-                config=types.GenerateContentConfig(
-                    response_modalities=["IMAGE"],
-                ),
-            )
-            candidates = getattr(resp, "candidates", None) or []
-            for cand in candidates:
-                content = getattr(cand, "content", None)
-                parts = getattr(content, "parts", None) or []
-                for part in parts:
-                    inline = getattr(part, "inline_data", None)
-                    data = getattr(inline, "data", None)
-                    if data:
-                        if isinstance(data, str):
-                            return base64.b64decode(data)
-                        return bytes(data)
-        except Exception as exc:
-            logger.warning("Gemini content image failed (%s): %s", m, exc)
-    return None
-
-
-def _generate_image_bytes(final_prompt: str) -> bytes | None:
-    stability_bytes = _generate_stability_image_bytes(final_prompt)
-    if stability_bytes:
-        return stability_bytes
-    return _generate_gemini_content_image_bytes(final_prompt[:800])
-
-
-def _generate_swap_dress_bytes(face_bytes: bytes, dress_bytes: bytes) -> bytes | None:
-    if client is None:
-        return None
-    instruction = (
-        "Strict dress swap task. Image 1 is the ORIGINAL FACE and subject: "
-        "keep the exact face, identity, expression, skin tone, hair, and head from Image 1 unchanged. "
-        "Image 2 is the DRESS reference: copy and transfer the outfit/saree/garment style, "
-        "fabric, color, and pattern from Image 2 onto the person from Image 1 naturally. "
-        "Do not alter the original face from Image 1."
-    )
-    payload = [
-        types.Part.from_bytes(data=face_bytes, mime_type="image/jpeg"),
-        types.Part.from_bytes(data=dress_bytes, mime_type="image/jpeg"),
-        instruction,
-    ]
-    return _generate_gemini_content_image_bytes(payload)
-
-
-def _generate_photo_prompt_image_bytes(base_bytes: bytes, user_prompt: str) -> bytes | None:
-    payload = [
-        types.Part.from_bytes(data=base_bytes, mime_type="image/jpeg"),
-        (
-            f"Create a high-quality photo based on this uploaded image and instructions: "
-            f"{user_prompt[:700]}. Keep the subject's identity consistent."
-        ),
-    ]
-    img = _generate_gemini_content_image_bytes(payload)
-    if img:
-        return img
-    return _generate_image_bytes(f"{user_prompt[:700]}, photorealistic portrait")
-
-
 async def _ensure_quota_or_invoice(update: Update, uid: int) -> bool:
     username = update.effective_user.username if update.effective_user else None
     allowed, _ = await check_and_consume_quota(uid, username)
@@ -1001,7 +934,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         profile = get_roleplay_profile(uid)
         char_key = profile["character"]
         custom_name = profile["name"]
-        char_label = get_character_config(char_key)["label"]
+        char_label = _role_label(char_key)
         display_name = custom_name or char_label
         vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
         tone = USER_TONE.get(uid, "romantic")
@@ -1064,12 +997,11 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     uid = update.effective_user.id
     track_user(uid)
-    IMAGE_MENU_OPEN[uid] = False
-    _reset_image_studio(uid)
+    ROLEPLAY_MENU_STAGE[uid] = None
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Option chunein:",
+        f"{BRAND_NAME} ready hai. Option chunein (Photo bhejne par Image-to-Prompt banega):",
         reply_markup=build_options_keyboard(uid),
     )
 
@@ -1199,7 +1131,7 @@ async def character_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     track_user(uid)
     args = context.args or []
     if not args:
-        names = ", ".join(key for key, _ in list_characters())
+        names = ", ".join(sorted(ROLE_LABELS.keys()))
         profile = get_roleplay_profile(uid)
         cur_name = profile["name"] or "(default)"
         await update.message.reply_text(
@@ -1209,12 +1141,17 @@ async def character_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     raw_role = args[0].lower()
-    resolved = resolve_character_key(raw_role)
+    if raw_role in {"brother", "father", "mother"}:
+        await update.message.reply_text("Brother, Father, Mother roles remove kar diye gaye hain.")
+        return
+    resolved = raw_role if raw_role in ROLE_LABELS else resolve_character_key(raw_role)
+    if resolved in {"brother", "father", "mother"}:
+        resolved = "girlfriend"
     custom_name = sanitize_custom_name(" ".join(args[1:])) if len(args) > 1 else None
     profile = save_roleplay_profile(uid, character=resolved, name=custom_name)
     USER_MODE[uid] = "roleplay"
     ROLEPLAY_HIST[uid] = []
-    label = get_character_config(profile["character"])["label"]
+    label = _role_label(profile["character"])
     display = profile["name"] or label
     await update.message.reply_text(
         f"{BRAND_NAME} roleplay set: {label} ({display}). Mode: roleplay ON."
@@ -1260,11 +1197,11 @@ async def options_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     uid = update.effective_user.id
-    IMAGE_MENU_OPEN[uid] = False
+    ROLEPLAY_MENU_STAGE[uid] = None
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
     profile = get_roleplay_profile(uid)
-    display_name = profile["name"] or get_character_config(profile["character"])["label"]
+    display_name = profile["name"] or _role_label(profile["character"])
     await update.message.reply_text(
         f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
         f"Language: {SUPPORTED_LANGUAGES[lang]}",
@@ -1307,13 +1244,12 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await send_monthly_pass_invoice(query.message, uid)
         return
 
-    if data == "imgstudio:back":
-        IMAGE_MENU_OPEN[uid] = False
-        _reset_image_studio(uid)
+    if data == "rp:back":
+        ROLEPLAY_MENU_STAGE[uid] = None
         USER_MODE[uid] = "chat"
         lang = get_user_lang(uid)
         profile = get_roleplay_profile(uid)
-        display_name = profile["name"] or get_character_config(profile["character"])["label"]
+        display_name = profile["name"] or _role_label(profile["character"])
         try:
             await query.edit_message_text(
                 f"{BRAND_NAME} | Mode: chat | Role: {profile['character']} ({display_name}) | "
@@ -1324,41 +1260,27 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pass
         return
 
-    if data == "imgstudio:prompt":
-        USER_MODE[uid] = "image"
-        IMAGE_MENU_OPEN[uid] = True
-        IMAGE_STUDIO_STATE[uid] = {
-            "submode": "prompt",
-            "stage": "prompt_wait_photo",
-            "base_photo": None,
-            "face_photo": None,
-            "dress_photo": None,
-        }
+    if data == "rpgender:male":
+        USER_MODE[uid] = "roleplay"
+        USER_GENDER[uid] = "male"
+        ROLEPLAY_MENU_STAGE[uid] = "male_roles"
         try:
             await query.edit_message_text(
-                "Create Image > Prompt: Pehle apni base photo upload karein.",
-                reply_markup=build_image_studio_keyboard(uid),
+                "Roleplay > Male selection: Aunty, Bhabi, Callgirl, Girlfriend, Wife chunein:",
+                reply_markup=build_roleplay_keyboard(uid),
             )
         except Exception:
             pass
         return
 
-    if data == "imgstudio:swap":
-        USER_MODE[uid] = "image"
-        IMAGE_MENU_OPEN[uid] = True
-        IMAGE_STUDIO_STATE[uid] = {
-            "submode": "swap",
-            "stage": "swap_wait_face",
-            "base_photo": None,
-            "face_photo": None,
-            "dress_photo": None,
-        }
+    if data == "rpgender:female":
+        USER_MODE[uid] = "roleplay"
+        USER_GENDER[uid] = "female"
+        ROLEPLAY_MENU_STAGE[uid] = "female_roles"
         try:
             await query.edit_message_text(
-                "Create Image > Swap:\n"
-                "Step 1: ORIGINAL FACE wali photo upload karein (face change nahi hoga).\n"
-                "Step 2: DRESS wali photo upload karein (dress copy/swap hogi).",
-                reply_markup=build_image_studio_keyboard(uid),
+                "Roleplay > Female selection: Boyfriend, Callboy, Husband, Sasurji, Uncle chunein:",
+                reply_markup=build_roleplay_keyboard(uid),
             )
         except Exception:
             pass
@@ -1366,41 +1288,64 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("mode:"):
         mode = data.split(":", 1)[1]
-        if mode in {"chat", "roleplay", "prompt", "image"}:
+        if mode in {"chat", "roleplay", "prompt"}:
             USER_MODE[uid] = mode
-        if mode == "image":
-            IMAGE_MENU_OPEN[uid] = True
-            _reset_image_studio(uid)
+        if mode == "roleplay":
+            ROLEPLAY_MENU_STAGE[uid] = "gender_select"
             try:
                 await query.edit_message_text(
-                    "Create Image studio: Prompt ya Swap chunein (baaki options hidden hain).",
-                    reply_markup=build_image_studio_keyboard(uid),
+                    "Roleplay mode ON: Male ya Female chunein:",
+                    reply_markup=build_roleplay_keyboard(uid),
                 )
             except Exception:
                 pass
             return
-        IMAGE_MENU_OPEN[uid] = False
+        ROLEPLAY_MENU_STAGE[uid] = None
     elif data.startswith("char:"):
-        IMAGE_MENU_OPEN[uid] = False
         char_key = data.split(":", 1)[1]
+        if char_key in {"brother", "father", "mother"}:
+            char_key = "girlfriend"
         save_roleplay_profile(uid, character=char_key)
         USER_MODE[uid] = "roleplay"
         ROLEPLAY_HIST[uid] = []
+        if char_key in {k for _, k in MALE_USER_ROLES}:
+            USER_GENDER[uid] = "male"
+            ROLEPLAY_MENU_STAGE[uid] = "male_roles"
+        elif char_key in {k for _, k in FEMALE_USER_ROLES}:
+            USER_GENDER[uid] = "female"
+            ROLEPLAY_MENU_STAGE[uid] = "female_roles"
     elif data.startswith("lang:"):
-        IMAGE_MENU_OPEN[uid] = False
         lang = data.split(":", 1)[1]
         if lang in SUPPORTED_LANGUAGES:
             _save_user_lang(uid, lang)
+        if USER_MODE.get(uid) == "roleplay" and ROLEPLAY_MENU_STAGE.get(uid) in {
+            "gender_select",
+            "male_roles",
+            "female_roles",
+        }:
+            try:
+                await query.edit_message_text(
+                    f"Language set: {SUPPORTED_LANGUAGES[lang]}. Role chunein:",
+                    reply_markup=build_roleplay_keyboard(uid),
+                )
+            except Exception:
+                pass
+            return
 
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
     profile = get_roleplay_profile(uid)
-    display_name = profile["name"] or get_character_config(profile["character"])["label"]
+    display_name = profile["name"] or _role_label(profile["character"])
+    markup = (
+        build_roleplay_keyboard(uid)
+        if mode == "roleplay" and ROLEPLAY_MENU_STAGE.get(uid) in {"gender_select", "male_roles", "female_roles"}
+        else build_options_keyboard(uid)
+    )
     try:
         await query.edit_message_text(
             f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
             f"Language: {SUPPORTED_LANGUAGES[lang]}",
-            reply_markup=build_options_keyboard(uid),
+            reply_markup=markup,
         )
     except Exception:
         pass
@@ -1415,6 +1360,7 @@ async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     track_user(uid)
     USER_MODE[uid] = "chat"
+    ROLEPLAY_MENU_STAGE[uid] = None
     text = " ".join(context.args).strip()
     if not text:
         await update.message.reply_text(f"{BRAND_NAME} chat mode ON.")
@@ -1431,6 +1377,7 @@ async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     track_user(uid)
     USER_MODE[uid] = "prompt"
+    ROLEPLAY_MENU_STAGE[uid] = None
     raw = " ".join(context.args).strip()
     await log_activity(context, update, "/prompt", raw)
     if not raw:
@@ -1450,7 +1397,11 @@ async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     USER_MODE[uid] = "roleplay"
     text = " ".join(context.args).strip()
     if not text:
-        await update.message.reply_text(f"{BRAND_NAME} roleplay mode ON.")
+        ROLEPLAY_MENU_STAGE[uid] = "gender_select"
+        await update.message.reply_text(
+            "Roleplay mode ON: Male ya Female chunein:",
+            reply_markup=build_roleplay_keyboard(uid),
+        )
         return
     await _send_roleplay_reply(update, uid, text)
 
@@ -1498,53 +1449,12 @@ async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"Status: {status}. Use /repair on or /repair off")
 
 
-async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.effective_user:
-        return
-    uid = update.effective_user.id
-    track_user(uid)
-    raw_prompt = " ".join(context.args).strip()
-    await log_activity(context, update, "/img", raw_prompt)
-    if not raw_prompt:
-        await update.message.reply_text("Example: /img net saree golden hour")
-        return
-    lowered = raw_prompt.lower()
-    if any(word in lowered for word in BLOCKED_IMAGE_WORDS):
-        await update.message.reply_text("Restricted prompt detected. Image generate nahi hogi.")
-        return
-    if not await _ensure_quota_or_invoice(update, uid):
-        return
-    try:
-        final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
-    except Exception:
-        final_prompt = raw_prompt
-    final_prompt = final_prompt or raw_prompt
-    try:
-        img_bytes = await _run_with_action(
-            update,
-            ChatAction.UPLOAD_PHOTO,
-            asyncio.to_thread(_generate_image_bytes, final_prompt),
-        )
-        if img_bytes:
-            bio = io.BytesIO(img_bytes)
-            bio.name = "output.jpg"
-            await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
-            return
-        await update.message.reply_text(
-            "Image generate nahi ho saki. Railway mein STABILITY_API_KEY ya Gemini image model check karein."
-        )
-    except Exception as exc:
-        logger.error("Image error: %s", exc)
-        await update.message.reply_text("Image generate karne mein dikkat aayi, dubara try karein.")
-
-
 async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
     uid = update.effective_user.id
     ROLEPLAY_HIST[uid] = []
-    IMAGE_MENU_OPEN[uid] = False
-    _reset_image_studio(uid)
+    ROLEPLAY_MENU_STAGE[uid] = None
     USER_MODE[uid] = "chat"
     await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
 
@@ -1569,69 +1479,15 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not photos:
         return
 
+    if not await _ensure_quota_or_invoice(update, uid):
+        return
+
     photo = photos[-1]
     tg_file = await photo.get_file()
     buf = io.BytesIO()
     await tg_file.download_to_memory(out=buf)
     img_bytes = buf.getvalue()
 
-    st = IMAGE_STUDIO_STATE.get(uid) or {}
-    stage = st.get("stage")
-
-    if USER_MODE.get(uid) == "image" and stage == "prompt_wait_photo":
-        st["base_photo"] = img_bytes
-        st["stage"] = "prompt_wait_text"
-        IMAGE_STUDIO_STATE[uid] = st
-        await update.message.reply_text(
-            "Photo mil gayi. Ab apna prompt likhein (kya badlav chahiye)?"
-        )
-        return
-
-    if USER_MODE.get(uid) == "image" and stage == "swap_wait_face":
-        st["face_photo"] = img_bytes
-        st["stage"] = "swap_wait_dress"
-        IMAGE_STUDIO_STATE[uid] = st
-        await update.message.reply_text(
-            "Original face photo save ho gayi. Ab DRESS wali photo upload karein (jo swap/copy karni hai)."
-        )
-        return
-
-    if USER_MODE.get(uid) == "image" and stage == "swap_wait_dress":
-        face_bytes = st.get("face_photo")
-        if not face_bytes:
-            st["face_photo"] = img_bytes
-            st["stage"] = "swap_wait_dress"
-            IMAGE_STUDIO_STATE[uid] = st
-            await update.message.reply_text("Pehle original face photo milegi. Ab dress photo bhejein.")
-            return
-        if not await _ensure_quota_or_invoice(update, uid):
-            return
-        dress_bytes = img_bytes
-        try:
-            out_bytes = await _run_with_action(
-                update,
-                ChatAction.UPLOAD_PHOTO,
-                asyncio.to_thread(_generate_swap_dress_bytes, face_bytes, dress_bytes),
-            )
-            if out_bytes:
-                bio = io.BytesIO(out_bytes)
-                bio.name = "swap_output.jpg"
-                await update.message.reply_photo(
-                    photo=bio,
-                    caption="Swap complete: original face preserved, dress copied.",
-                )
-            else:
-                await update.message.reply_text(
-                    "Dress swap nahi ho saka. Kripya dubara try karein."
-                )
-        finally:
-            _reset_image_studio(uid)
-            IMAGE_MENU_OPEN[uid] = False
-            USER_MODE[uid] = "chat"
-        return
-
-    if not await _ensure_quota_or_invoice(update, uid):
-        return
     caption = (update.message.caption or "").strip()
     sys_inst = (
         "You are an expert image-to-prompt builder. Describe the uploaded image "
@@ -1696,62 +1552,6 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
     await log_activity(context, update, "TEXT", text)
 
-    if mode == "image":
-        st = IMAGE_STUDIO_STATE.get(uid) or {}
-        stage = st.get("stage")
-        if stage == "prompt_wait_photo":
-            await update.message.reply_text("Pehle apni photo upload karein, uske baad prompt bhejein.")
-            return
-        if stage == "prompt_wait_text":
-            base_bytes = st.get("base_photo")
-            lowered = text.lower()
-            if any(word in lowered for word in BLOCKED_IMAGE_WORDS):
-                await update.message.reply_text("Restricted prompt detected. Image generate nahi hogi.")
-                return
-            if not await _ensure_quota_or_invoice(update, uid):
-                return
-            try:
-                final_prompt, _ = prompt_engine.build_text_prompt(text)
-            except Exception:
-                final_prompt = text
-            final_prompt = final_prompt or text
-            try:
-                if base_bytes:
-                    out_bytes = await _run_with_action(
-                        update,
-                        ChatAction.UPLOAD_PHOTO,
-                        asyncio.to_thread(_generate_photo_prompt_image_bytes, base_bytes, final_prompt),
-                    )
-                else:
-                    out_bytes = await _run_with_action(
-                        update,
-                        ChatAction.UPLOAD_PHOTO,
-                        asyncio.to_thread(_generate_image_bytes, final_prompt),
-                    )
-                if out_bytes:
-                    bio = io.BytesIO(out_bytes)
-                    bio.name = "output.jpg"
-                    await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
-                else:
-                    await update.message.reply_text(
-                        "Image generate nahi ho saki. Railway logs mein Gemini/Stability check karein."
-                    )
-            finally:
-                _reset_image_studio(uid)
-                IMAGE_MENU_OPEN[uid] = False
-                USER_MODE[uid] = "chat"
-            return
-        if stage in {"swap_wait_face", "swap_wait_dress"}:
-            await update.message.reply_text(
-                "Swap mode mein text ke bajay photo bhejein: pehle original face, phir dress."
-            )
-            return
-        context.args = text.split()
-        await img_cmd(update, context)
-        IMAGE_MENU_OPEN[uid] = False
-        USER_MODE[uid] = "chat"
-        return
-
     if mode == "prompt":
         await _send_prompt_builder_reply(update, uid, text)
         return
@@ -1774,7 +1574,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
 def main():
     if not BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN or BOT_TOKEN missing in Railway Variables!")
-    logger.info("Starting %s bot... TEXT_MODEL=%s IMAGE_MODEL=%s", BRAND_NAME, TEXT_MODEL, IMAGE_MODEL)
+    logger.info("Starting %s bot... TEXT_MODEL=%s", BRAND_NAME, TEXT_MODEL)
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_error_handler(error_handler)
     app.add_handler(CommandHandler("start", start_cmd))
@@ -1792,7 +1592,6 @@ def main():
     app.add_handler(CommandHandler("vibe", vibe_cmd))
     app.add_handler(CommandHandler("reloadcodes", reloadcodes_cmd))
     app.add_handler(CommandHandler("repair", maintenance_cmd))
-    app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(PreCheckoutQueryHandler(precheckout_handler))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
