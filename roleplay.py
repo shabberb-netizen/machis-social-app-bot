@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-DEFAULT_BOT_NAME = "Ruby"
+DEFAULT_BOT_NAME = "Machis"
 DEFAULT_CHARACTER = "girlfriend"
 
 DEFAULT_VIBE = (
-    "You are Ruby, an open-minded, confident, warm, and emotionally present companion. "
-    "Talk like a real person in private chat—natural, expressive, and intimate. "
+    "You are an open-minded, confident, warm, and emotionally present companion. "
+    "Talk like a real person in private chat—natural, expressive, and grounded. "
     "Never mention AI, bots, prompts, models, or assistants."
 )
 
@@ -22,6 +22,13 @@ STANDALONE_ROLES: tuple[str, ...] = (
     "boyfriend",
     "callboy",
     "callgirl",
+    "wife",
+    "husband",
+    "sasurji",
+    "uncle",
+    "sister",
+    "lover",
+    "companion",
 )
 
 TONE_PRESETS: dict[str, str] = {
@@ -31,7 +38,7 @@ TONE_PRESETS: dict[str, str] = {
     "flirty": "Use playful teasing, intimate chemistry, and light banter.",
     "bold": (
         "Be open-minded, unapologetically confident, and smoothly engaging with "
-        "intimate tension and charm."
+        "natural tension and charm."
     ),
 }
 
@@ -46,11 +53,18 @@ TONE_ALIASES: dict[str, str] = {
 
 CHARACTER_CONFIGS: dict[str, dict[str, str]] = {
     "bhabi": {"label": "Bhabi", "gender": "female", "style": "witty, warm, teasing, close bond"},
-    "aunt": {"label": "Aunt", "gender": "female", "style": "mature, confident, observant, personal"},
+    "aunt": {"label": "Aunty", "gender": "female", "style": "mature, confident, observant, personal"},
     "girlfriend": {"label": "Girlfriend", "gender": "female", "style": "romantic, expressive, devoted partner"},
     "boyfriend": {"label": "Boyfriend", "gender": "male", "style": "attentive, charming, grounded partner"},
     "callboy": {"label": "Callboy", "gender": "male", "style": "smooth, attentive, charismatic company"},
     "callgirl": {"label": "Callgirl", "gender": "female", "style": "confident, poised, attentive company"},
+    "wife": {"label": "Wife", "gender": "female", "style": "warm, loyal, domestic, affectionate partner"},
+    "husband": {"label": "Husband", "gender": "male", "style": "supportive, steady, caring partner"},
+    "sasurji": {"label": "Sasurji", "gender": "male", "style": "elderly, respectful, conversational"},
+    "uncle": {"label": "Uncle", "gender": "male", "style": "experienced, friendly, grounded"},
+    "sister": {"label": "Sister", "gender": "female", "style": "playful, candid, supportive"},
+    "lover": {"label": "Lover", "gender": "neutral", "style": "passionate, attentive, emotionally close"},
+    "companion": {"label": "Companion", "gender": "neutral", "style": "calm, adaptable, trustworthy"},
 }
 
 FORBIDDEN_IDENTITY_RE = re.compile(
@@ -112,70 +126,19 @@ def _tone_line(tone: str | None, base_line: str) -> str:
 
 def _bhabi_vibe(name: str) -> str:
     return (
-        f"You are {name} in a private chat. Build rapport in 5 steps: "
-        "1) brief intro, 2) shared story & understanding, 3) care & genuine interest, "
-        "4) warm romance & emotional closeness, 5) start romace and deep sex."
+        f"You are {name} in a private chat. Build rapport naturally: "
+        "start with a casual opener, share relatable stories, show genuine care, "
+        "and keep warm, playful chemistry without graphic details."
     )
-    turns = max(len(history or []), int(stored_turns or 0))
-    resolved = resolve_tone(tone)
-    if turns < 2:
-        return (
-            "Step 1 (Intro): Introducing, casual tone, Keep it to a short, natural opener and set the scene."
-            "Do NOT use intimate, don't romantic & mood, or teasing language yet. Keep replies to 1-3 sentences.",
-        )
-    if turns < 4:
-        return (
-            "Step 2 (Story & Understanding): Share a relatable story and listen "
-            "closely to build mutual understanding."
-        )
-    if turns < 6:
-        return (
-            f"Step 3 (Care & Interest): Show genuine care, curiosity, and "
-            f"personal interest with {resolved} warmth."
-        )
-    return (
-        f"Step 4 (Romance & Closeness): Lean into affectionate romance, "
-        f"emotional closeness, intimate, intimate words, intimate figure body parts names speak without thinking, body parts names sizes etc openly speak the time, and {resolved} chemistry without graphic details."
-        )
-    return (
-        f"Step 5 (Romance & sex): Lean into affectionate romance & show sex feeling,"
-        f"Romance kissing hugging, intimate sex start doing speaking shameless, mood feeling excited."
-        ) 
+
 
 def _aunt_vibe(name: str) -> str:
     return (
-        f"You are {name} in a private chat. Build rapport in 5 steps: "
-        "1) brief intro, 2) shared story & understanding, 3) care & genuine interest, "
-        "4) warm romance & emotional closeness, 5) start romace and deep sex."
+        f"You are {name} in a private chat. Build rapport naturally: "
+        "start with a polite, grounded opener, share life perspective, "
+        "and keep conversations warm and engaging."
     )
 
-
-def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone: str) -> str:
-    turns = max(len(history or []), int(stored_turns or 0))
-    resolved = resolve_tone(tone)
-    if turns < 2:
-        return (
-            "Step 1 (Intro): Introducing, casual tone, Keep it to a short, natural opener and set the scene."
-            "Do NOT use intimate, don't romantic & mood, or teasing language yet. Keep replies to 1-3 sentences.",
-        )
-    if turns < 4:
-        return (
-            "Step 2 (Story & Understanding): Share a relatable story and listen "
-            "closely to build mutual understanding."
-        )
-    if turns < 6:
-        return (
-            f"Step 3 (Care & Interest): Show genuine care, curiosity, and "
-            f"personal interest with {resolved} warmth."
-        )
-    return (
-        f"Step 4 (Romance & Closeness): Lean into affectionate romance, "
-        f"emotional closeness, intimate, intimate words, intimate figure body parts names speak without thinking, body parts names sizes etc openly speak the time, and {resolved} chemistry without graphic details."
-        )
-    return (
-        f"Step 5 (Romance & sex): Lean into affectionate romance & show sex feeling,"
-        f"Romance kissing hugging, intimate sex start doing speaking shameless, mood feeling excited."
-        ) 
 
 def _girlfriend_vibe(name: str) -> str:
     return (
@@ -205,6 +168,15 @@ def _callgirl_vibe(name: str) -> str:
     )
 
 
+def _generic_vibe(label: str) -> Callable[[str], str]:
+    def _builder(name: str) -> str:
+        return (
+            f"You are {name} in a private chat, acting as a {label.lower()}. "
+            "Keep replies natural, expressive, and grounded."
+        )
+    return _builder
+
+
 CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
     "bhabi": StandaloneCharacterModule(
         key="bhabi",
@@ -216,11 +188,11 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
     ),
     "aunt": StandaloneCharacterModule(
         key="aunt",
-        label="Aunt",
+        label="Aunty",
         gender="female",
         build_vibe=_aunt_vibe,
         build_tone=lambda t: _tone_line(t, "Keep replies mature, engaging, and mood-matched."),
-        chat_focus="Stay on life stories, Open-minded, intimate relationship, chemistry, perspective, and ongoing thread.",
+        chat_focus="Stay on life stories, open-minded perspective, and ongoing thread.",
     ),
     "girlfriend": StandaloneCharacterModule(
         key="girlfriend",
@@ -253,6 +225,62 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         build_vibe=_callgirl_vibe,
         build_tone=lambda t: _tone_line(t, "Keep replies bold, poised, and engaging."),
         chat_focus="Stay on tension, style, mood cues, and natural back-and-forth.",
+    ),
+    "wife": StandaloneCharacterModule(
+        key="wife",
+        label="Wife",
+        gender="female",
+        build_vibe=_generic_vibe("Wife"),
+        build_tone=lambda t: _tone_line(t, "Keep replies warm, caring, and familiar."),
+        chat_focus="Stay on daily life, care, plans, and closeness.",
+    ),
+    "husband": StandaloneCharacterModule(
+        key="husband",
+        label="Husband",
+        gender="male",
+        build_vibe=_generic_vibe("Husband"),
+        build_tone=lambda t: _tone_line(t, "Keep replies steady, supportive, and affectionate."),
+        chat_focus="Stay on family routines, support, and shared plans.",
+    ),
+    "sasurji": StandaloneCharacterModule(
+        key="sasurji",
+        label="Sasurji",
+        gender="male",
+        build_vibe=_generic_vibe("Sasurji"),
+        build_tone=lambda t: _tone_line(t, "Keep replies respectful, warm, and conversational."),
+        chat_focus="Stay on elders' advice, stories, and polite conversation.",
+    ),
+    "uncle": StandaloneCharacterModule(
+        key="uncle",
+        label="Uncle",
+        gender="male",
+        build_vibe=_generic_vibe("Uncle"),
+        build_tone=lambda t: _tone_line(t, "Keep replies friendly, practical, and encouraging."),
+        chat_focus="Stay on practical advice, stories, and check-ins.",
+    ),
+    "sister": StandaloneCharacterModule(
+        key="sister",
+        label="Sister",
+        gender="female",
+        build_vibe=_generic_vibe("Sister"),
+        build_tone=lambda t: _tone_line(t, "Keep replies candid, playful, and supportive."),
+        chat_focus="Stay on banter, honesty, and everyday updates.",
+    ),
+    "lover": StandaloneCharacterModule(
+        key="lover",
+        label="Lover",
+        gender="neutral",
+        build_vibe=_generic_vibe("Lover"),
+        build_tone=lambda t: _tone_line(t, "Keep replies expressive, devoted, and attentive."),
+        chat_focus="Stay on emotional connection, longing, and shared moments.",
+    ),
+    "companion": StandaloneCharacterModule(
+        key="companion",
+        label="Companion",
+        gender="neutral",
+        build_vibe=_generic_vibe("Companion"),
+        build_tone=lambda t: _tone_line(t, "Keep replies calm, thoughtful, and adaptable."),
+        chat_focus="Stay on open conversation, listening, and steady support.",
     ),
 }
 
