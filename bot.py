@@ -164,6 +164,12 @@ client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 CLEAN_PLAIN_TEXT_RULE = (
     " Output plain text only. Never use **, ***, ###, ---, or > blockquotes."
 )
+EMOJI_STYLE_RULE = (
+    " Naturally include 1 to 2 context-aware emotional emojis matching the "
+    "mood and situation of the conversation (e.g., happy, caring, playful, "
+    "romantic, teasing, sad, or supportive) so the chat feels warm and human. "
+    "Never spam emojis."
+)
 GEMINI_TIMEOUT_SEC = 25.0
 prompt_engine = PromptEngine(CODES_FILE if CODES_FILE.exists() else FALLBACK_CODES_FILE)
 
@@ -686,12 +692,13 @@ def build_gemini_system_instruction(
         return (
             f"Stay strictly in character{role_hint}. Never call yourself an AI, bot, model, or Machis. "
             f"Always reply naturally in {lang_label} while keeping responses grounded."
+            f"{EMOJI_STYLE_RULE}"
         )
     base = (
         f"Your name is {BRAND_NAME}. Never call yourself an AI, bot, or model. "
         f"Always reply naturally in {lang_label}."
     )
-    return f"{base} Be helpful, clear, and concise for chat and prompt guidance."
+    return f"{base} Be helpful, clear, and concise for chat and prompt guidance.{EMOJI_STYLE_RULE}"
 
 
 def reload_codes() -> dict[str, str]:
@@ -911,7 +918,7 @@ async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
     sys_inst = (
         "You are an image prompt builder. Combine the user's text and preset hints "
         "into one rich, clear photography/image generation prompt in plain English. "
-        "Do not add explanations, headings, or markdown."
+        "Do not add explanations, headings, emojis, or markdown."
     )
     user_payload = (
         f"User input: {cleaned}\n"
@@ -969,7 +976,7 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
                 persona_replacement=display_name,
             )
             reply = (
-                f"Main {display_name} hoon... yahin hoon. Batao kya chal raha hai?"
+                f"Main {display_name} hoon... yahin hoon 😊 Batao kya chal raha hai?"
                 if looks_robotic(cleaned_retry)
                 else cleaned_retry
             )
@@ -1001,7 +1008,7 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await log_activity(context, update, "/start")
     USER_MODE.setdefault(uid, "chat")
     await update.message.reply_text(
-        f"{BRAND_NAME} ready hai. Option chunein (Photo bhejne par Image-to-Prompt banega):",
+        f"{BRAND_NAME} ready hai 😊 Option chunein (Photo bhejne par Image-to-Prompt banega):",
         reply_markup=build_options_keyboard(uid),
     )
 
@@ -1493,7 +1500,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "You are an expert image-to-prompt builder. Describe the uploaded image "
         "as one detailed, clear image generation prompt in plain English. "
         "Include subject, clothing, lighting, camera angle, and mood. "
-        "Do not add headings, explanations, or markdown."
+        "Do not add headings, explanations, emojis, or markdown."
     )
     user_instruction = (
         f"Convert this image into an image generation prompt. Extra user note: {caption}"
