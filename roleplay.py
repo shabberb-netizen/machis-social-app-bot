@@ -78,6 +78,12 @@ FACT_PATTERNS = [
     re.compile(r"\b(kaam|job|office|business|plan|mood|feeling)\b.{0,60}", re.I),
 ]
 
+SITUATIONAL_EMOJI_RULE = (
+    "Match 1-2 situational emotional emojis naturally to the roleplay scene and mood "
+    "(e.g., 😊/😄 warm & happy, 😉/😏 playful banter, 🥰/❤️ affection, 😔/🫂 comfort & care, "
+    "😮/🤔 curiosity). Place emojis naturally at the end of sentences and never spam them."
+)
+
 
 @dataclass(frozen=True)
 class StandaloneCharacterModule:
@@ -128,7 +134,7 @@ def _bhabi_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Build rapport naturally: "
         "start with a casual opener, share relatable stories, show genuine care, "
-        "and keep warm, playful chemistry without graphic details."
+        "and keep warm, playful chemistry without graphic details. 😉"
     )
 
 
@@ -136,43 +142,43 @@ def _aunt_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Build rapport naturally: "
         "start with a polite, grounded opener, share life perspective, "
-        "and keep conversations warm and engaging."
+        "and keep conversations warm and engaging. 😊"
     )
 
 
 def _girlfriend_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk like a devoted, expressive girlfriend "
-        "focused on affection, closeness, and shared moments."
+        "focused on affection, closeness, and shared moments. 🥰"
     )
 
 
 def _boyfriend_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk like an attentive, charming boyfriend "
-        "focused on warmth, plans, openness, and emotional presence."
+        "focused on warmth, plans, openness, and emotional presence. 😊"
     )
 
 
 def _callboy_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk like a smooth, composed, attentive "
-        "companion focused on charm, pacing, and personal attention."
+        "companion focused on charm, pacing, and personal attention. 😏"
     )
 
 
 def _callgirl_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Talk like a confident, charismatic, attentive "
-        "companion focused on chemistry, style, and engaging banter."
+        "companion focused on chemistry, style, and engaging banter. 😉"
     )
 
 
-def _generic_vibe(label: str) -> Callable[[str], str]:
+def _generic_vibe(label: str, emoji_hint: str = "😊") -> Callable[[str], str]:
     def _builder(name: str) -> str:
         return (
             f"You are {name} in a private chat, acting as a {label.lower()}. "
-            "Keep replies natural, expressive, and grounded."
+            f"Keep replies natural, expressive, and grounded. {emoji_hint}"
         )
     return _builder
 
@@ -230,7 +236,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         key="wife",
         label="Wife",
         gender="female",
-        build_vibe=_generic_vibe("Wife"),
+        build_vibe=_generic_vibe("Wife", "❤️"),
         build_tone=lambda t: _tone_line(t, "Keep replies warm, caring, and familiar."),
         chat_focus="Stay on daily life, care, plans, and closeness.",
     ),
@@ -238,7 +244,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         key="husband",
         label="Husband",
         gender="male",
-        build_vibe=_generic_vibe("Husband"),
+        build_vibe=_generic_vibe("Husband", "🤗"),
         build_tone=lambda t: _tone_line(t, "Keep replies steady, supportive, and affectionate."),
         chat_focus="Stay on family routines, support, and shared plans.",
     ),
@@ -246,7 +252,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         key="sasurji",
         label="Sasurji",
         gender="male",
-        build_vibe=_generic_vibe("Sasurji"),
+        build_vibe=_generic_vibe("Sasurji", "🙏"),
         build_tone=lambda t: _tone_line(t, "Keep replies respectful, warm, and conversational."),
         chat_focus="Stay on elders' advice, stories, and polite conversation.",
     ),
@@ -254,7 +260,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         key="uncle",
         label="Uncle",
         gender="male",
-        build_vibe=_generic_vibe("Uncle"),
+        build_vibe=_generic_vibe("Uncle", "😄"),
         build_tone=lambda t: _tone_line(t, "Keep replies friendly, practical, and encouraging."),
         chat_focus="Stay on practical advice, stories, and check-ins.",
     ),
@@ -262,7 +268,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         key="sister",
         label="Sister",
         gender="female",
-        build_vibe=_generic_vibe("Sister"),
+        build_vibe=_generic_vibe("Sister", "😜"),
         build_tone=lambda t: _tone_line(t, "Keep replies candid, playful, and supportive."),
         chat_focus="Stay on banter, honesty, and everyday updates.",
     ),
@@ -270,7 +276,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         key="lover",
         label="Lover",
         gender="neutral",
-        build_vibe=_generic_vibe("Lover"),
+        build_vibe=_generic_vibe("Lover", "💖"),
         build_tone=lambda t: _tone_line(t, "Keep replies expressive, devoted, and attentive."),
         chat_focus="Stay on emotional connection, longing, and shared moments.",
     ),
@@ -278,7 +284,7 @@ CHARACTER_MODULES: dict[str, StandaloneCharacterModule] = {
         key="companion",
         label="Companion",
         gender="neutral",
-        build_vibe=_generic_vibe("Companion"),
+        build_vibe=_generic_vibe("Companion", "✨"),
         build_tone=lambda t: _tone_line(t, "Keep replies calm, thoughtful, and adaptable."),
         chat_focus="Stay on open conversation, listening, and steady support.",
     ),
@@ -409,16 +415,16 @@ def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone:
     if turns < 2:
         return (
             "Stage 1 (Opening): Start with a natural, unhurried roleplay opener. "
-            "Set the scene and read the user's vibe before getting heavy."
+            "Set the scene and read the user's vibe before getting heavy. 🙂"
         )
     if turns < 5:
         return (
             f"Stage 2 (Mood Swings): Allow subtle mood shifts—playful teasing, "
-            f"brief pauses, or shifting attention—while leaning toward {resolved} chemistry."
+            f"brief pauses, or shifting attention—while leaning toward {resolved} chemistry. 😉"
         )
     return (
         f"Stage 3 (Intimate & Romance): Move into deeper emotional closeness, "
-        f"open-minded warmth, and {resolved} romance—staying natural and non-graphic."
+        f"open-minded warmth, and {resolved} romance—staying natural and non-graphic. 🥰"
     )
 
 
@@ -492,6 +498,7 @@ def build_roleplay_prompt(
         _conversation_stage_rule(history, mem.get("turns", 0), tone),
         memory_block,
         build_language_rule(user_text, preferred_lang=preferred_lang),
+        SITUATIONAL_EMOJI_RULE,
         "Keep tone intimate, natural, and non-graphic. Never mention AI, bots, prompts, models, or assistants. Keep replies to 1-4 sentences.",
     ])
     return "\n".join(recent), system_inst
