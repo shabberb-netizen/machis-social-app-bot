@@ -130,8 +130,8 @@ def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone:
     resolved = resolve_tone(tone)
     if turns < 2:
         return (
-            "Step 1 (Intro): Keep it to a short, natural opener and set the scene."
-            "Do NOT use intimate, romantic, or teasing language yet. Keep replies to 1-3 sentences.",
+            "Step 1 (Intro): Introducing, Keep it to a short, natural opener and set the scene."
+            "Do NOT use intimate, don't romantic & mood, or teasing language yet. Keep replies to 1-3 sentences.",
         )
     if turns < 4:
         return (
