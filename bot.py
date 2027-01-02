@@ -127,8 +127,7 @@ async def set_tone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 if not update.message or not update.effective_user:
 return
 if not context.args:
-presets = ", ".join(roleplay.TONE_PRESETS.keys()) if roleplay else "deep, romantic, care,
-flirty, bold"
+presets = ", ".join(roleplay.TONE_PRESETS.keys()) if roleplay and hasattr(roleplay, "TONE_PRESETS") else "deep, romantic, care, flirty, bold"
 await update.message.reply_text(f"Usage: /tone <{presets}>")
 return
 tone = context.args[0].strip().lower()
