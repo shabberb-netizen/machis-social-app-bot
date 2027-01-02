@@ -65,7 +65,9 @@ try:
     if isinstance(_raw_stickers, dict):
         ROLE_STICKERS = {str(k): str(v).strip() for k, v in _raw_stickers.items() if v}
 except Exception as exc:
-    logger.warning("Invalid ROLE_STICKERSE_EMOJIS: Dict[str, List[str]] = {
+        logger.warning("Invalid ROLE_STICKERS_JSON: %s", exc)
+
+ROLE_EMOJIS: Dict[str, List[str]] = {
     "wife": ["❤️", "😘", "🥰", "🏡"],
     "girlfriend": ["💕", "😍", "😉", "✨"],
     "callgirl": ["💋", "🔥", "😏", "💃"],
