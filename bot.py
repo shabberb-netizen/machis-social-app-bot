@@ -527,5 +527,4 @@ handle_message))
 logger.info("Bot started with Roleplay categories, Link Moderation, Prompt Generation, Guild commands, and Sticker handling.")
 application.run_polling()
 if __name__ == "__main__":
-main()
-)
+main())
