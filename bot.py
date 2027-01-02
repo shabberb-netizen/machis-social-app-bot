@@ -149,8 +149,7 @@ async def set_lang(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 if not update.message or not update.effective_user:
 return
 if not context.args:
-await update.message.reply_text("Usage: /lang <auto|hinglish|english|hindi|telugu|tamil|
-kannada|malayalam>")
+await update.message.reply_text("Usage: /lang <auto|hinglish|english|hindi|telugu|tamil|kannada|malayalam>")
 return
 lang = context.args[0].strip().lower()
 session = get_session(update.effective_user.id)
