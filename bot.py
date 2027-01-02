@@ -11,7 +11,9 @@ MessageHandler,
 filters,
 )
 try:
-import roleplay
+    import roleplay
+except ImportError:
+    roleplay = None
 except ImportError:
 roleplay = None
 logging.basicConfig(
