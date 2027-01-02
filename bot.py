@@ -9,7 +9,7 @@ import re
 
 from google import genai
 from google.genai import types
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReactionTypeEmoji, Update
 from telegram.constants import ChatAction
 from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
@@ -48,6 +48,50 @@ FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
 
 BRAND_NAME = "Machis"
 LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
+
+STICKERS_FILE = DATA_DIR / "role_stickers.json"
+ROLE_STICKERS: dict[str, str] = {}
+try:
+    _env_stickers = json.loads(os.getenv("ROLE_STICKERS_JSON", "{}") or "{}")
+    if isinstance(_env_stickers, dict):
+        ROLE_STICKERS.update({str(k): str(v).strip() for k, v in _env_stickers.items() if v})
+except Exception as exc:
+    logging.getLogger("machis_bot").warning("Invalid ROLE_STICKERS_JSON: %s", exc)
+
+
+def _load_role_stickers() -> dict[str, str]:
+    merged = dict(ROLE_STICKERS)
+    if STICKERS_FILE.exists():
+        try:
+            raw = json.loads(STICKERS_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for k, v in raw.items():
+                    if str(v).strip():
+                        merged[str(k)] = str(v).strip()
+        except Exception:
+            pass
+    return merged
+
+
+def _save_role_sticker(role_key: str, file_id: str) -> dict[str, str]:
+    merged = _load_role_stickers()
+    merged[role_key] = file_id.strip()
+    STICKERS_FILE.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+    return merged
+
+
+ROLE_EMOJIS: dict[str, list[str]] = {
+    "brother": ["👍", "😄", "🤝"],
+    "sister": ["🌸", "😊", "✨"],
+    "father": ["🙏", "🫡", "🌿"],
+    "mother": ["❤️", "☕", "🏡"],
+    "bhabi": ["😄", "😜", "💛"],
+    "wife": ["❤️", "😘", "🥰"],
+    "girlfriend": ["💕", "😍", "😉"],
+    "boyfriend": ["💙", "😘", "🤗"],
+    "lover": ["💘", "😍", "✨"],
+    "companion": ["😊", "💬", "✨"],
+}
 
 VOICE_MAP_FEMALE = {
     "hi": "hi-IN-SwaraNeural",
@@ -102,7 +146,7 @@ try:
     TEXT_MODEL = _cfg["text_model"]
     IMAGE_MODEL = _cfg["image_model"]
 except Exception:
-    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash").strip()
     IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
@@ -215,6 +259,36 @@ ROLEPLAY_HIST: dict[int, list[str]] = {}
 USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
+def pick_role_emoji(char_key: str, text: str = "") -> str:
+    lower = (text or "").lower()
+    if "sad" in lower or "😢" in text:
+        return "🤗"
+    if "lol" in lower or "😂" in text:
+        return "😄"
+    pool = ROLE_EMOJIS.get(char_key, ["❤️", "😊", "✨"])
+    return pool[len(text) % len(pool)]
+
+
+async def try_react_emoji(message, emoji: str) -> None:
+    try:
+        await message.set_reaction([ReactionTypeEmoji(emoji=emoji)])
+    except Exception:
+        pass
+
+
+async def maybe_send_role_sticker(update: Update, char_key: str) -> None:
+    if not update.message:
+        return
+    stickers = _load_role_stickers()
+    file_id = stickers.get(char_key) or stickers.get("default")
+    if not file_id:
+        return
+    try:
+        await update.message.reply_sticker(sticker=file_id)
+    except Exception as exc:
+        logger.warning("Sticker reply failed for %s: %s", char_key, exc)
+
+
 async def log_activity(
     context: ContextTypes.DEFAULT_TYPE,
     update: Update,
@@ -282,7 +356,8 @@ def build_gemini_system_instruction(mode: str, lang_code: str) -> str:
     lang_label = SUPPORTED_LANGUAGES.get(lang_code, "Hindi (हिंदी)")
     base = (
         f"Your name is {BRAND_NAME}. Never call yourself an AI, bot, or model. "
-        f"Always reply naturally in {lang_label}."
+        f"Always reply naturally in {lang_label}. "
+        f"STRICT LANGUAGE LOCK: Output ONLY in {lang_label} ({lang_code})."
     )
     if mode == "roleplay":
         return f"{base} Stay in character for conversational roleplay while keeping responses grounded."
@@ -493,6 +568,8 @@ async def _send_roleplay_reply(update: Update, uid: int, text: str):
         lang_code = get_user_lang(uid)
         hist = ROLEPLAY_HIST.get(uid, [])[-4:]
 
+        await try_react_emoji(update.message, pick_role_emoji(char_key, text))
+
         prompt, system_inst = build_roleplay_prompt(
             user_text=text,
             history=hist,
@@ -550,6 +627,8 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/prompt <text> - Text prompt expansion\n"
         "/lang - Language menu\n"
         "/vibe <deep|romantic|care|flirty|bold>\n"
+        "/setsticker <role> - Reply to sticker to save role sticker\n"
+        "/stickerid - Get sticker file_id\n"
         "/reloadcodes - Reload presets\n"
         "/img <prompt> - Image\n"
         "/stats - Known users count\n"
@@ -621,6 +700,31 @@ async def name_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def setsticker_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg = update.message
+    if not msg:
+        return
+    reply_sticker = msg.reply_to_message.sticker if msg.reply_to_message else None
+    if not reply_sticker:
+        await msg.reply_text("Kisi sticker ke reply mein /setsticker <role|default> bhejein.")
+        return
+    raw_role = (context.args[0].lower() if context.args else "default").strip()
+    role_key = "default" if raw_role == "default" else resolve_character_key(raw_role)
+    _save_role_sticker(role_key, reply_sticker.file_id)
+    await msg.reply_text(f"Saved sticker for '{role_key}'.")
+
+
+async def stickerid_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg = update.message
+    if not msg:
+        return
+    reply_sticker = msg.reply_to_message.sticker if msg.reply_to_message else None
+    if not reply_sticker:
+        await msg.reply_text("Kisi sticker ke reply mein /stickerid bhejein.")
+        return
+    await msg.reply_text(f"file_id: {reply_sticker.file_id}")
+
+
 async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
@@ -650,6 +754,7 @@ async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     arg = (" ".join(context.args)).strip().lower()
     if arg in SUPPORTED_LANGUAGES:
         _save_user_lang(uid, arg)
+        ROLEPLAY_HIST[uid] = []
         await update.message.reply_text(f"{BRAND_NAME} language set: {SUPPORTED_LANGUAGES[arg]}")
         return
     await update.message.reply_text(
@@ -680,6 +785,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lang = data.split(":", 1)[1]
         if lang in SUPPORTED_LANGUAGES:
             _save_user_lang(uid, lang)
+            ROLEPLAY_HIST[uid] = []
 
     mode = USER_MODE.get(uid, "chat")
     lang = get_user_lang(uid)
@@ -826,6 +932,77 @@ async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ROLEPLAY_HIST[uid] = []
     USER_MODE[uid] = "chat"
     await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
+
+
+async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+
+    uid = update.effective_user.id
+    track_user(uid)
+    photo = update.message.photo[-1]
+    tg_file = await photo.get_file()
+    buf = io.BytesIO()
+    await tg_file.download_to_memory(out=buf)
+    image_bytes = buf.getvalue()
+    caption = (update.message.caption or "").strip()
+
+    lang_code = get_user_lang(uid)
+    lang_label = SUPPORTED_LANGUAGES.get(lang_code, "Hindi (हिंदी)")
+
+    if client is None:
+        await _send_prompt_builder_reply(update, uid, caption or f"photo ({photo.width}x{photo.height})")
+        return
+
+    sys_inst = (
+        "You are an image prompt builder. Analyze the photo and write one rich, "
+        "ready-to-use AI image generation prompt in plain English (subject, lighting, "
+        "camera lens, mood, background), followed by a 1-line summary in "
+        f"{lang_label}. {CLEAN_PLAIN_TEXT_RULE}"
+    )
+
+    async def _run_vision():
+        return await asyncio.to_thread(
+            client.models.generate_content,
+            model=TEXT_MODEL,
+            contents=[
+                types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+                f"Caption hint: {caption or 'none'}",
+            ],
+            config=types.GenerateContentConfig(
+                system_instruction=sys_inst,
+                temperature=0.7,
+            ),
+        )
+
+    try:
+        resp = await asyncio.wait_for(
+            _run_with_action(update, ChatAction.UPLOAD_PHOTO, _run_vision()),
+            timeout=GEMINI_TIMEOUT_SEC,
+        )
+        reply = clean_text(resp.text or "") or "Photo se prompt nahi ban saka."
+        await update.message.reply_text(reply[:4000])
+    except Exception as exc:
+        logger.error("Photo prompt error: %s", exc)
+        await _send_prompt_builder_reply(update, uid, caption or "cinematic portrait")
+
+
+async def sticker_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    profile = get_roleplay_profile(uid)
+    char_key = profile["character"]
+    emoji = update.message.sticker.emoji if update.message.sticker else ""
+    await try_react_emoji(update.message, pick_role_emoji(char_key, emoji or "sticker"))
+    if USER_MODE.get(uid, "chat") == "roleplay":
+        await maybe_send_role_sticker(update, char_key)
 
 
 async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -980,6 +1157,8 @@ def main():
     app.add_handler(CommandHandler("options", options_cmd))
     app.add_handler(CommandHandler("character", character_cmd))
     app.add_handler(CommandHandler("name", name_cmd))
+    app.add_handler(CommandHandler("setsticker", setsticker_cmd))
+    app.add_handler(CommandHandler("stickerid", stickerid_cmd))
     app.add_handler(CommandHandler("chat", chat_cmd))
     app.add_handler(CommandHandler("roleplay", roleplay_cmd))
     app.add_handler(CommandHandler("prompt", prompt_cmd))
@@ -990,6 +1169,8 @@ def main():
     app.add_handler(CommandHandler("img", img_cmd))
     app.add_handler(CommandHandler("reset", reset_cmd))
     app.add_handler(CallbackQueryHandler(button_callback))
+    app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
+    app.add_handler(MessageHandler(filters.Sticker.ALL, sticker_handler))
     app.add_handler(MessageHandler(filters.VOICE, voice_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
 
