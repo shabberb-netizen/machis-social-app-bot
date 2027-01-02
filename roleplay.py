@@ -425,7 +425,7 @@ def _conversation_stage_rule(history: list[str] | None, stored_turns: int, tone:
     return (
         f"Stage 3 (Intimate & Romance): Move into deeper emotional closeness, "
         f"open-minded warmth, and {resolved} romance—staying natural and non-graphic. 🥰"
-        f"Use soft affection, spicy hot words, speak body parts name without thinking and share, boobs size, penis, vaginas, sexy speech, relationship, tender warmth, and genuine closeness
+        f"Use soft affection, spicy hot words, speak body parts name without thinking and share, boobs size, penis, vaginas, sexy speech, relationship, tender warmth, and genuine closeness."
         )
 
 
