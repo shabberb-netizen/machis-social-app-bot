@@ -490,9 +490,10 @@ def build_roleplay_prompt(
     if vibe and vibe.strip():
         vibe_text = f"{vibe_text} Extra note: {vibe.strip()[:180]}"
 
+        # roleplay.py के सिस्टम प्रॉम्प्ट में इसे जोड़ें:
     system_inst = " ".join([
         f"Name: {active_name}. Role: {module.label}.",
-        f"Stay strictly in character as {active_name} ({module.label}). Never call yourself Machis or mention the app name.",
+        f"Stay strictly in character as {active_name} ({module.label}).",
         vibe_text,
         module.build_tone(tone),
         module.chat_focus,
@@ -500,7 +501,7 @@ def build_roleplay_prompt(
         memory_block,
         build_language_rule(user_text, preferred_lang=preferred_lang),
         SITUATIONAL_EMOJI_RULE,
-        "Keep tone intimate, natural, and non-graphic. Never mention AI, bots, prompts, models, or assistants. Keep replies to 1-4 sentences.",
+        "Keep replies strictly to 1 or 2 sentences max. Never write long paragraphs or filler.",
     ])
     return "\n".join(recent), system_inst
 
