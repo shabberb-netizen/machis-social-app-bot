@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 # ---------------- ENV & GEMINI CLIENT ---------------- #
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 BOT_NAME = os.getenv("BOT_NAME", "Machis").strip() or "Machis"
 
 
@@ -48,7 +48,7 @@ def _parse_id_set(env_name: str) -> set[int]:
 
 
 ADMIN_IDS: set[int] = _parse_id_set("ADMIN_IDS")
-FREE_ACCOUNT_IDS: set[int] = _parse_id_set("FREE_ACCOUNT_IDS")
+FREE_ACCOUNT_IDS: set[int] = _parse_id_set("Basha061987, S13061988")
 
 gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
@@ -65,9 +65,7 @@ try:
     if isinstance(_raw_stickers, dict):
         ROLE_STICKERS = {str(k): str(v).strip() for k, v in _raw_stickers.items() if v}
 except Exception as exc:
-    logger.warning("Invalid ROLE_STICKERS_JSON: %s", exc)
-
-ROLE_EMOJIS: Dict[str, List[str]] = {
+    logger.warning("Invalid ROLE_STICKERS@Basha061987E_EMOJIS: Dict[str, List[str]] = {
     "wife": ["❤️", "😘", "🥰", "🏡"],
     "girlfriend": ["💕", "😍", "😉", "✨"],
     "callgirl": ["💋", "🔥", "😏", "💃"],
