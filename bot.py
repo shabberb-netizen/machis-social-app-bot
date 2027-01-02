@@ -10,7 +10,8 @@ level=logging.INFO
 )
 logger = logging.getLogger(__name__)
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Send a message when the command /start is issued."""
+    """Send a message when the command /start is issued."""
+    await update.message.reply_text("Hello!")
 user = update.effective_user
 await update.message.reply_html(
 f"Hi {user.mention_html()}! Send me a message or a sticker and
