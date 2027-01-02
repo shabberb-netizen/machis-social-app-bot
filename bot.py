@@ -171,8 +171,7 @@ kind = "Image-to-Prompt" if is_image else "Text-to-Prompt"
 return (
 f"[{kind}]\n"
 f"Subject: {cleaned}\n"
-"Style: ultra-detailed photorealistic, natural lighting, sharp focus, balanced composition,
-8k\n"
+"Style: ultra-detailed photorealistic, natural lighting, sharp focus, balanced composition,8k\n"
 "Camera: 50mm lens, shallow depth of field, soft bokeh background\n"
 "Negative Prompt: blurry, low quality, distorted anatomy, watermark, text overlay"
 )
