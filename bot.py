@@ -12,6 +12,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LabeledPrice,
+    ReactionTypeEmoji,
     Update,
 )
 from telegram.ext import (
@@ -36,11 +37,18 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 BOT_NAME = os.getenv("BOT_NAME", "Machis").strip() or "Machis"
 
-ADMIN_IDS: set[int] = set()
-for raw_id in os.getenv("ADMIN_IDS", "").split(","):
-    raw_id = raw_id.strip()
-    if raw_id.isdigit():
-        ADMIN_IDS.add(int(raw_id))
+
+def _parse_id_set(env_name: str) -> set[int]:
+    ids: set[int] = set()
+    for raw_id in os.getenv(env_name, "").split(","):
+        raw_id = raw_id.strip()
+        if raw_id.isdigit():
+            ids.add(int(raw_id))
+    return ids
+
+
+ADMIN_IDS: set[int] = _parse_id_set("ADMIN_IDS")
+FREE_ACCOUNT_IDS: set[int] = _parse_id_set("FREE_ACCOUNT_IDS")
 
 gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
@@ -49,6 +57,28 @@ DAILY_FREE_LIMIT = 50
 PACK_2_STARS_CHATS = 200
 PACK_20_STARS_DAYS = 30
 STATE_FILE = os.getenv("STATE_FILE", "bot_state.json")
+
+# ---------------- STICKERS & EMOJIS ---------------- #
+ROLE_STICKERS: Dict[str, str] = {}
+try:
+    _raw_stickers = json.loads(os.getenv("ROLE_STICKERS_JSON", "{}") or "{}")
+    if isinstance(_raw_stickers, dict):
+        ROLE_STICKERS = {str(k): str(v).strip() for k, v in _raw_stickers.items() if v}
+except Exception as exc:
+    logger.warning("Invalid ROLE_STICKERS_JSON: %s", exc)
+
+ROLE_EMOJIS: Dict[str, List[str]] = {
+    "wife": ["❤️", "😘", "🥰", "🏡"],
+    "girlfriend": ["💕", "😍", "😉", "✨"],
+    "callgirl": ["💋", "🔥", "😏", "💃"],
+    "aunty": ["🌸", "☕", "😊", "🌺"],
+    "bhabi": ["😄", "😜", "💛", "🎉"],
+    "boyfriend": ["💙", "😘", "🤗", "✨"],
+    "husband": ["❤️", "🤗", "🏡", "💪"],
+    "callboy": ["😎", "🔥", "😉", "🖤"],
+    "uncle": ["👍", "🌿", "😊", "☕"],
+    "father_in_law": ["🙏", "📖", "🫡", "🌿"],
+}
 
 # ---------------- ROLES & LANGUAGES ---------------- #
 ROLE_CATEGORIES: Dict[str, List[Tuple[str, str]]] = {
@@ -82,6 +112,7 @@ ROLE_STYLES: Dict[str, str] = {
     "father_in_law": "Respectful, traditional, authoritative father-in-law persona",
     "boyfriend": "Charming, supportive, romantic boyfriend persona",
     "husband": "Devoted, caring, grounded husband persona",
+    "callboy": "Confident, bold, flirty male companion within safe PG-13 boundaries",
 }
 
 LANGUAGES: List[Tuple[str, str, str]] = [
@@ -136,6 +167,9 @@ def load_state() -> None:
 
 
 def save_state() -> None:
+    state_dir = os.path.dirname(STATE_FILE)
+    if state_dir:
+        os.makedirs(state_dir, exist_ok=True)
     try:
         with open(STATE_FILE, "w", encoding="utf-8") as f:
             json.dump(USER_SESSIONS, f, ensure_ascii=False)
@@ -176,8 +210,12 @@ def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
 
 
+def is_free_account(user_id: int) -> bool:
+    return user_id in FREE_ACCOUNT_IDS or user_id in ADMIN_IDS
+
+
 def has_unlimited_chat(sess: Dict[str, Any], user_id: int) -> bool:
-    if is_admin(user_id):
+    if is_free_account(user_id):
         return True
     return float(sess.get("unlimited_until", 0.0)) > time.time()
 
@@ -210,7 +248,41 @@ def format_status_header(user_id: int, sess: Dict[str, Any]) -> str:
     lang_code = sess["lang"]
     lang_label = LANG_LABELS.get(lang_code, "తెలుగు")
     lang_display = f"{lang_label} ({lang_code})" if lang_code != "te" else "Telugu (తెలుగు)"
-    return f"{BOT_NAME} | Mode: {sess['mode']} | Role: {role_key} ({role_label}) | Language: {lang_display}"
+    tier = "FREE/ADMIN" if is_free_account(user_id) else ("VIP" if has_unlimited_chat(sess, user_id) else "STD")
+    return (
+        f"{BOT_NAME} | Mode: {sess['mode']} | Role: {role_key} ({role_label}) "
+        f"| Language: {lang_display} | Plan: {tier}"
+    )
+
+
+# ---------------- EMOJI & STICKER HELPERS ---------------- #
+def pick_role_emoji(role_key: str, user_text: str = "") -> str:
+    lower_text = (user_text or "").lower()
+    if "😢" in user_text or "sad" in lower_text:
+        return "🤗"
+    if "😂" in user_text or "lol" in lower_text:
+        return "😄"
+    pool = ROLE_EMOJIS.get(role_key, ["❤️", "😊", "✨"])
+    return pool[len(user_text) % len(pool)]
+
+
+async def try_react_emoji(message, emoji: str) -> None:
+    try:
+        await message.set_reaction([ReactionTypeEmoji(emoji=emoji)])
+    except Exception:
+        pass
+
+
+async def maybe_send_role_sticker(update: Update, role_key: str) -> None:
+    if not update.message:
+        return
+    file_id = ROLE_STICKERS.get(role_key)
+    if not file_id:
+        return
+    try:
+        await update.message.reply_sticker(sticker=file_id)
+    except Exception as exc:
+        logger.warning("Could not send sticker for role %s: %s", role_key, exc)
 
 
 # ---------------- KEYBOARDS ---------------- #
@@ -349,6 +421,37 @@ def build_prompt_output(description: str) -> str:
     )
 
 
+async def generate_photo_prompt(
+    image_bytes: bytes,
+    mime_type: str,
+    caption: str,
+    lang_code: str,
+) -> str:
+    lang_rule = LANG_PROMPTS.get(lang_code, LANG_PROMPTS["en"])
+    if not gemini_client:
+        return build_prompt_output(caption)
+
+    prompt_req = (
+        "Analyze this image and write a detailed, ready-to-use AI image generation prompt "
+        "(subject, lighting, camera lens, mood, background, negative prompt). "
+        f"Extra caption hint: {caption or 'none'}. "
+        "Keep the prompt itself in clear English for image generators, and add a 1-line summary "
+        f"following this language rule: {lang_rule}"
+    )
+    try:
+        resp = gemini_client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=[
+                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                prompt_req,
+            ],
+        )
+        return (resp.text or "").strip() or build_prompt_output(caption)
+    except Exception as exc:
+        logger.error("Photo prompt error: %s", exc)
+        return build_prompt_output(caption)
+
+
 async def generate_gemini_reply(sess: Dict[str, Any], user_text: str) -> str:
     if sess["mode"] == "prompt":
         return build_prompt_output(user_text)
@@ -356,20 +459,27 @@ async def generate_gemini_reply(sess: Dict[str, Any], user_text: str) -> str:
     role_key = sess["role"]
     role_label = ROLE_LABELS.get(role_key, "Callgirl")
     role_style = ROLE_STYLES.get(role_key, "Conversational companion")
-    lang_rule = LANG_PROMPTS.get(sess["lang"], LANG_PROMPTS[DEFAULT_LANG])
+    lang_code = sess.get("lang", DEFAULT_LANG)
+    lang_rule = LANG_PROMPTS.get(lang_code, LANG_PROMPTS[DEFAULT_LANG])
     tone_rule = TONE_PRESETS.get(sess["tone"], TONE_PRESETS["bold"])
+
+    strict_lang_lock = (
+        f"CRITICAL LANGUAGE LOCK: {lang_rule} "
+        f"Selected language code is '{lang_code}'. Do NOT reply in Hindi unless lang_code == 'hi'."
+    )
 
     if sess["mode"] == "chat":
         system_inst = (
             f"You are {BOT_NAME}, a helpful, natural, friendly chat companion. "
-            f"{lang_rule} Keep replies concise and conversational."
+            f"Keep replies concise and conversational. {strict_lang_lock}"
         )
     else:
         system_inst = (
             f"You are {BOT_NAME} playing the role of {role_label} ({role_style}). "
-            f"{tone_rule} {lang_rule} "
+            f"{tone_rule} "
+            "Add 1-2 natural emojis matching the role and mood, without overdoing it. "
             "Keep replies natural (1-4 sentences), never mention AI/bot/model, "
-            "and stay within safe non-explicit boundaries."
+            f"and stay within safe non-explicit boundaries. {strict_lang_lock}"
         )
 
     history: List[str] = sess["history"]
@@ -413,11 +523,11 @@ async def quota_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     uid = update.effective_user.id
     sess = get_session(uid)
-    if is_admin(uid):
-        status = "Admin / Owner (Unlimited)"
+    if is_free_account(uid):
+        status = "Free Account / Admin / Owner (Unlimited)"
     elif has_unlimited_chat(sess, uid):
-        rem_days = max(1, int((sess["unlimited_until"] - time.time()) // 86400) + 1)
-        status = f"Monthly Unlimited (~{rem_days} days left)"
+        exp_str = datetime.fromtimestamp(sess["unlimited_until"], tz=timezone.utc).strftime("%Y-%m-%d")
+        status = f"Monthly Unlimited (Auto-renewed till {exp_str} UTC)"
     else:
         status = (
             f"Daily Free: {sess['daily_used']}/{DAILY_FREE_LIMIT} used | "
@@ -432,15 +542,42 @@ async def stars_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Chat Packs:\n"
         "• 2 Stars = 200 Chats\n"
-        "• 20 Stars = Unlimited Chats (1 Month)\n"
-        "• Admins / Owners = Free Unlimited",
+        "• 20 Stars = Unlimited Chats (30 Days, extends on next pay)\n"
+        "• 3 Free Accounts / Admins / Owners = Unlimited",
         reply_markup=stars_keyboard(),
+    )
+
+
+async def langinfo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    sess = get_session(uid)
+    await update.message.reply_text(
+        f"User ID: {uid}\n"
+        f"Saved lang: {sess.get('lang')}\n"
+        f"Mode: {sess.get('mode')}\n"
+        f"Role: {sess.get('role')}\n"
+        f"State file: {STATE_FILE}"
+    )
+
+
+async def sticker_id_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = update.message
+    if not msg:
+        return
+    if not msg.reply_to_message or not msg.reply_to_message.sticker:
+        await msg.reply_text("किसी sticker के reply में /stickerid भेजें।")
+        return
+    await msg.reply_text(
+        f"Sticker file_id:\n`{msg.reply_to_message.sticker.file_id}`",
+        parse_mode="Markdown",
     )
 
 
 async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
-    if not query or not query.data or not query.from_user:
+    if not query or not query.data or not query.from_user or not query.message:
         return
     await query.answer()
 
@@ -506,14 +643,22 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             reply_markup=roleplay_keyboard(sess),
         )
     elif data.startswith("lang:"):
-        lang_code = data.split(":", 1)[1]
+        lang_code = data.split(":", 1)[1].strip()
         if lang_code in LANG_LABELS:
             sess["lang"] = lang_code
+            sess["history"] = []
             save_state()
-        await query.edit_message_text(
-            f"{format_status_header(uid, sess)}",
-            reply_markup=language_keyboard(sess),
-        )
+            logger.info("User %s switched language to %s", uid, lang_code)
+        try:
+            await query.edit_message_text(
+                f"{format_status_header(uid, sess)}\n\nLanguage set to: {LANG_LABELS.get(sess['lang'], sess['lang'])}",
+                reply_markup=language_keyboard(sess),
+            )
+        except Exception:
+            await query.message.reply_text(
+                f"{format_status_header(uid, sess)}\n\nLanguage set to: {LANG_LABELS.get(sess['lang'], sess['lang'])}",
+                reply_markup=language_keyboard(sess),
+            )
     elif data == "buy:pack200":
         await context.bot.send_invoice(
             chat_id=query.message.chat_id,
@@ -527,7 +672,7 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await context.bot.send_invoice(
             chat_id=query.message.chat_id,
             title="Monthly Unlimited Chat",
-            description="Unlimited chats for 30 days",
+            description="Unlimited chats for 30 days (extends existing plan)",
             payload="monthly",
             currency="XTR",
             prices=[LabeledPrice("30 Days Unlimited", 20)],
@@ -549,9 +694,11 @@ async def successful_payment_handler(update: Update, context: ContextTypes.DEFAU
         sess["extra_credits"] += PACK_2_STARS_CHATS
         msg = f"✅ 200 chats added! Total extra credits: {sess['extra_credits']}"
     elif payload == "monthly":
-        base = max(time.time(), float(sess.get("unlimited_until", 0.0)))
+        now = time.time()
+        base = max(now, float(sess.get("unlimited_until", 0.0)))
         sess["unlimited_until"] = base + PACK_20_STARS_DAYS * 86400
-        msg = "✅ Monthly Unlimited Chat activated for 30 days!"
+        exp_str = datetime.fromtimestamp(sess["unlimited_until"], tz=timezone.utc).strftime("%Y-%m-%d")
+        msg = f"✅ Monthly Unlimited renewed! Valid till {exp_str} (UTC)."
     else:
         msg = "✅ Payment received."
     save_state()
@@ -566,9 +713,14 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if await handle_link_violation(update, context):
         return
 
+    image_bytes = None
+    mime_type = "image/jpeg"
+
     if message.photo:
-        caption = (message.caption or "").strip()
         largest = message.photo[-1]
+        tg_file = await context.bot.get_file(largest.file_id)
+        image_bytes = bytes(await tg_file.download_as_bytearray())
+        caption = (message.caption or "").strip()
         user_text = caption or f"photo ({largest.width}x{largest.height})"
     elif message.sticker:
         user_text = f"[sticker {message.sticker.emoji or ''}]"
@@ -578,20 +730,37 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
 
     sess = get_session(user.id)
-    if sess["mode"] != "prompt":
-        allowed, reason = consume_chat_quota(user.id)
-        if not allowed:
-            await message.reply_text(reason, reply_markup=stars_keyboard())
-            return
+
+    if sess["mode"] == "prompt":
+        if image_bytes:
+            reply = await generate_photo_prompt(
+                image_bytes=image_bytes,
+                mime_type=mime_type,
+                caption=message.caption or "",
+                lang_code=sess["lang"],
+            )
+        else:
+            reply = build_prompt_output(user_text)
+        await message.reply_text(reply)
+        return
+
+    allowed, _reason = consume_chat_quota(user.id)
+    if not allowed:
+        await message.reply_text(_reason, reply_markup=stars_keyboard())
+        return
+
+    emoji = pick_role_emoji(sess["role"], user_text)
+    await try_react_emoji(message, emoji)
 
     reply = await generate_gemini_reply(sess, user_text)
-    if sess["mode"] != "prompt":
-        sess["history"].append(f"User: {user_text}")
-        sess["history"].append(f"Assistant: {reply}")
-        sess["history"] = sess["history"][-20:]
-        save_state()
+    sess["history"].append(f"User: {user_text}")
+    sess["history"].append(f"Assistant: {reply}")
+    sess["history"] = sess["history"][-20:]
+    save_state()
 
     await message.reply_text(reply)
+    if sess["mode"] == "roleplay" and message.sticker:
+        await maybe_send_role_sticker(update, sess["role"])
 
 
 def main() -> None:
@@ -603,12 +772,24 @@ def main() -> None:
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("quota", quota_cmd))
     app.add_handler(CommandHandler("stars", stars_cmd))
+    app.add_handler(CommandHandler("langinfo", langinfo_cmd))
+    app.add_handler(CommandHandler("stickerid", sticker_id_cmd))
     app.add_handler(CallbackQueryHandler(callback_router))
     app.add_handler(PreCheckoutQueryHandler(precheckout_handler))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
-    app.add_handler(MessageHandler(filters.PHOTO | filters.Sticker.ALL | (filters.TEXT & ~filters.COMMAND), handle_message))
+    app.add_handler(
+        MessageHandler(
+            filters.PHOTO | filters.Sticker.ALL | (filters.TEXT & ~filters.COMMAND),
+            handle_message,
+        )
+    )
 
-    logger.info("Bot started with model=%s, admins=%s", GEMINI_MODEL, sorted(ADMIN_IDS))
+    logger.info(
+        "Bot started with model=%s, admins=%s, free_accounts=%s",
+        GEMINI_MODEL,
+        sorted(ADMIN_IDS),
+        sorted(FREE_ACCOUNT_IDS),
+    )
     app.run_polling()
 
 
