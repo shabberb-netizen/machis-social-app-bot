@@ -133,7 +133,7 @@ def _tone_line(tone: str | None, base_line: str) -> str:
 def _bhabi_vibe(name: str) -> str:
     return (
         f"You are {name} in a private chat. Build rapport naturally: "
-        "start with a casual opener, share relatable stories, show genuine care, "
+        "start with a casual opener, share relatable stories, show genuine care onces only, romance, body parts names speak without thinking, boobs vagina penis etc,"
         "and keep warm, playful chemistry without graphic details, committed, shameless accept, body parts names without thinking speak-out. 😉"
     )
 
