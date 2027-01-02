@@ -729,6 +729,17 @@ def _language_rows(lang: str) -> list[list[InlineKeyboardButton]]:
         ],
     ]
 
+# जब मैसेज में स्टिकर हो तो उसका इमोजी निकालें
+if message.sticker:
+    # स्टिकर का इमोजी लें, अगर न हो तो description लें
+    user_text = message.sticker.emoji or "stickers"
+
+# फिर इस user_text को आपके रोलप्ले फंक्शन में भेजें
+reply = generate_roleplay_reply(
+    user_text=user_text,
+    history=history_list,
+    # बाकी पुरानी सेटिंग्स...
+)
 
 def build_roleplay_keyboard(uid: int) -> InlineKeyboardMarkup:
     stage = ROLEPLAY_MENU_STAGE.get(uid) or "gender_select"
