@@ -16,10 +16,9 @@ user = update.effective_user
 await update.message.reply_html(
 f"Hi {user.mention_html()}! Send me a message or a sticker and I will handle it properly.",
 )
-async def handle_sticker(update: Update, context:
-ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle incoming Telegram stickers properly with correct
-indentation."""
+async def handle_sticker(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle incoming Telegram stickers properly with correct handling."""
+    await update.message.reply_sticker(update.message.sticker.file_id)
 sticker = update.message.sticker
 if sticker:
 emoji = sticker.emoji or "🎨"
