@@ -28,12 +28,11 @@ from roleplay import (
     build_roleplay_prompt,
     clean_roleplay_reply,
     get_character_config,
-    get_character_gender,
     list_characters,
     looks_robotic,
     resolve_character_key,
     sanitize_custom_name,
-)
+) 
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR)))
