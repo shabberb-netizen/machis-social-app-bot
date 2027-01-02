@@ -512,8 +512,7 @@ application.add_handler(CommandHandler("tone", set_tone))
 application.add_handler(CommandHandler("name", set_name))
 application.add_handler(CommandHandler("lang", set_lang))
 application.add_handler(CommandHandler("reset", reset_session))
-application.add_handler(CallbackQueryHandler(role_callback, pattern=r"^(cat:|cat_menu$|
-role:)"))
+application.add_handler(CallbackQueryHandler(role_callback, pattern=r"^(cat:|cat_menu$|role:)"))
 # Prompt generation commands & image handlers
 application.add_handler(CommandHandler("prompt", prompt_command))
 application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE,
