@@ -1,7 +1,7 @@
 import os
 import logging
 from telegram import Update
-from telegram.ext import ApplicationBuilder, ContextTypes,
+from telegram.ext import ApplicationBuilder, ContextTypes
 MessageHandler, filters
 # Enable logging
 logging.basicConfig(
