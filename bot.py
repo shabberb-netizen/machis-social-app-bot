@@ -1,1065 +1,1000 @@
+import asyncio
+from collections import defaultdict
+import io
+import json
+import logging
 import os
-import logging
+from pathlib import Path
 import re
-from typing import Dict, Any, List, Tuple
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+
+from google import genai
+from google.genai import types
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction
+from telegram.error import Conflict, InvalidToken
 from telegram.ext import (
-ApplicationBuilder,
-CallbackQueryHandler,
-CommandHandler,
-ContextTypes,
-MessageHandler,
-filters,
+    ApplicationBuilder,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
 )
-try:
-import roleplay
-except ImportError:
-roleplay = None
+
+from prompt_engine import PromptEngine
+from roleplay import (
+    DEFAULT_CHARACTER,
+    DEFAULT_VIBE,
+    build_roleplay_prompt,
+    clean_roleplay_reply,
+    get_character_config,
+    get_character_gender,
+    list_characters,
+    looks_robotic,
+    resolve_character_key,
+    sanitize_custom_name,
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR)))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+MAINTENANCE_FILE = BASE_DIR / "bot_updating.flag"
+LANG_STATE_FILE = DATA_DIR / "user_languages.json"
+USERS_FILE = DATA_DIR / "known_users.json"
+ROLEPLAY_STATE_FILE = DATA_DIR / "roleplay_profiles.json"
+CODES_FILE = BASE_DIR / "prompt_codes.json"
+FALLBACK_CODES_FILE = BASE_DIR / "prompt_code.json"
+
+BRAND_NAME = "Machis"
+LOG_CHAT_ID = os.getenv("LOG_CHAT_ID", "").strip()
+
+VOICE_MAP_FEMALE = {
+    "hi": "hi-IN-SwaraNeural",
+    "hinglish": "hi-IN-SwaraNeural",
+    "te": "te-IN-ShrutiNeural",
+    "ta": "ta-IN-PallaviNeural",
+    "kn": "kn-IN-SapnaNeural",
+    "ml": "ml-IN-SobhanaNeural",
+    "en": "en-IN-NeerjaNeural",
+    "auto": "hi-IN-SwaraNeural",
+}
+
+VOICE_MAP_MALE = {
+    "hi": "hi-IN-MadhurNeural",
+    "hinglish": "hi-IN-MadhurNeural",
+    "te": "te-IN-MohanNeural",
+    "ta": "ta-IN-ValluvarNeural",
+    "kn": "kn-IN-GaganNeural",
+    "ml": "ml-IN-MidhunNeural",
+    "en": "en-IN-PrabhatNeural",
+    "auto": "hi-IN-MadhurNeural",
+}
+
+SUPPORTED_LANGUAGES = {
+    "hi": "Hindi (हिंदी)",
+    "te": "Telugu (తెలుగు)",
+    "ta": "Tamil (தமிழ்)",
+    "kn": "Kannada (ಕನ್ನಡ)",
+    "ml": "Malayalam (മലയാളം)",
+    "en": "English",
+    "hinglish": "Hinglish",
+    "auto": "Auto (Indian languages)",
+}
+
 logging.basicConfig(
-format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    level=logging.INFO,
 )
-logger = logging.getLogger(__name__)
-# ---------------- ROLE DEFINITIONS ---------------- #
-ROLE_CATEGORIES: Dict[str, List[Tuple[str, str]]] = {
-"male": [
-("wife", "Wife"),
-("girlfriend", "Girlfriend"),
-("call_girl", "Call Girl"),
-("aunty", "Aunty"),
-("bhabi", "Bhabi"),
-],
-"female": [
-("sasur_ji", "Sasur Ji"),
-("uncle", "Uncle"),
-("boyfriend", "Boyfriend"),
-("call_boy", "Call Boy"),
-],
-} ROLE_LABELS: Dict[str, str] = {
-key: label
-for items in ROLE_CATEGORIES.values()
-for key, label in items
-}
-ROLE_STYLES: Dict[str, str] = {
-"wife": "Warm, loving, attentive wife persona",
-"girlfriend": "Affectionate, playful, romantic girlfriend persona",
-"call_girl": "Bold, confident, flirty adult companion persona",
-"aunty": "Caring, mature, expressive aunty persona",
-"bhabi": "Friendly, warm, teasing bhabi persona",
-"sasur_ji": "Respectful, traditional, authoritative sasur ji persona",
-"uncle": "Friendly, experienced, protective uncle persona",
-"boyfriend": "Charming, supportive, romantic boyfriend persona",
-"call_boy": "Confident, bold, flirty male companion persona",
-}
-DEFAULT_ROLE = "wife"
-# ---------------- IN-MEMORY STATE STORES ---------------- #
-USER_SESSIONS: Dict[int, Dict[str, Any]] = {}
-GUILDS: Dict[str, Dict[str, Any]] = {}
-USER_GUILD: Dict[int, str] = {}
-LINK_STRIKES: Dict[Tuple[int, int], int] = {}
-MAX_LINK_WARNINGS = 2
-LINK_RE = re.compile(
-r"(?i)(?:https?://|www\.|t\.me/|bit\.ly/|discord\.gg/)\S+|"
-r"\b[a-z0-9-]+\.(?:com|net|org|io|co|in|info|xyz|me|gg|ly|app|site|online)\b"
-)
-def contains_link(message) -> bool:
-"""Return True if a Telegram message contains a URL or link entity."""
-text = message.text or message.caption or ""
-if LINK_RE.search(text):
-return True
-entities = (message.entities or ()) + (message.caption_entities or ())
-return any(getattr(ent, "type", None) in ("url", "text_link") for ent in entities)
-async def handle_link_violation(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
-bool:
-"""Detect unwanted links in group messages, issue up to 2 warnings, and ban on strike 3.""" message = update.message
-chat = update.effective_chat
-user = update.effective_user
-if not message or not chat or not user:
-return False
-if chat.type not in ("group", "supergroup"):
-return False
-if not contains_link(message):
-return False
+logger = logging.getLogger("machis_bot")
+
+BOT_TOKEN = (
+    os.getenv("TELEGRAM_BOT_TOKEN")
+    or os.getenv("BOT_TOKEN")
+    or ""
+).strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+
 try:
-member = await chat.get_member(user.id)
-if member.status in ("administrator", "creator"):
-return False
-except Exception as exc:
-logger.warning("Could not verify member status in %s for %s: %s", chat.id, user.id, exc)
-try:
-await message.delete()
-except Exception as exc:
-logger.warning("Could not delete message with link from %s in %s: %s", user.id, chat.id,
-exc)
-key = (chat.id, user.id)
-strikes = LINK_STRIKES.get(key, 0) + 1
-LINK_STRIKES[key] = strikes
-if strikes <= MAX_LINK_WARNINGS:
-await context.bot.send_message(
-chat_id=chat.id,
-text=(
-f"⚠️ {user.mention_html()}, links are not allowed in this group! "
-f"Warning {strikes}/{MAX_LINK_WARNINGS}. "
-"A third violation will result in a ban."
-),
-parse_mode="HTML",
+    from model import get_model_config
+
+    _cfg = get_model_config()
+    TEXT_MODEL = _cfg["text_model"]
+    IMAGE_MODEL = _cfg["image_model"]
+except Exception:
+    TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite").strip()
+    IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002").strip()
+
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+
+CLEAN_PLAIN_TEXT_RULE = (
+    " Output plain text only. Never use **, ***, ###, ---, or > blockquotes."
 )
-else:
-try:
-await context.bot.ban_chat_member(chat_id=chat.id, user_id=user.id)
-LINK_STRIKES.pop(key, None)
-await context.bot.send_message(
-chat_id=chat.id,
-text=( f"🚫 {user.mention_html()} has been banned for repeatedly sharing "
-"unwanted links (3rd strike)."
-),
-parse_mode="HTML",
-)
-except Exception as exc:
-logger.error("Failed to ban user %s in chat %s: %s", user.id, chat.id, exc)
-await context.bot.send_message(
-chat_id=chat.id,
-text=(
-f"⚠️ {user.mention_html()} reached strike {strikes} for sharing links, "
-"but I could not ban them (missing admin permissions)."
-),
-parse_mode="HTML",
-)
-return True
-def resolve_role_key(raw: str) -> str:
-"""Resolve a user-provided role name or key into a canonical role key."""
-cleaned = re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
-if cleaned in ROLE_LABELS:
-return cleaned
-for key, label in ROLE_LABELS.items():
-if cleaned == label.lower().replace(" ", "_"):
-return key
-if roleplay and hasattr(roleplay, "resolve_character_key"):
-return roleplay.resolve_character_key(raw)
-return DEFAULT_ROLE
-def get_role_config(role_key: str) -> Dict[str, str]:
-"""Return label and style description for a role key."""
-if role_key in ROLE_LABELS:
-return {
-"key": role_key,
-"label": ROLE_LABELS[role_key],
-"style": ROLE_STYLES.get(role_key, "Expressive roleplay companion"),
-}
-if roleplay and hasattr(roleplay, "get_character_config"):
-return roleplay.get_character_config(role_key)
-return {
-"key": DEFAULT_ROLE,
-"label": ROLE_LABELS[DEFAULT_ROLE],
-"style": ROLE_STYLES[DEFAULT_ROLE], }
-def get_session(user_id: int) -> Dict[str, Any]:
-if user_id not in USER_SESSIONS:
-default_char = roleplay.DEFAULT_CHARACTER if roleplay and hasattr(roleplay,
-"DEFAULT_CHARACTER") else DEFAULT_ROLE
-USER_SESSIONS[user_id] = {
-"character": default_char,
-"category": "male",
-"tone": "bold",
-"custom_name": "",
-"lang": "auto",
-"history": [],
-}
-return USER_SESSIONS[user_id]
-def build_image_or_text_prompt(source_text: str, is_image: bool = False) -> str:
-"""Generate a detailed image-generation prompt from text or image caption/metadata."""
-cleaned = source_text.strip() or "cinematic portrait scene"
-kind = "Image-to-Prompt" if is_image else "Text-to-Prompt"
-return (
-f"[{kind}]\n"
-f"Subject: {cleaned}\n"
-"Style: ultra-detailed photorealistic, natural lighting, sharp focus, balanced composition,8k\n"
-"Camera: 50mm lens, shallow depth of field, soft bokeh background\n"
-"Negative Prompt: blurry, low quality, distorted anatomy, watermark, text overlay"
-)
-# ---------------- CORE COMMANDS ---------------- #
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Send a welcome message when /start is issued."""
-user = update.effective_user
-if not update.message or not user:
-return
-get_session(user.id)
-await update.message.reply_html(
-f"Hi {user.mention_html()}! Welcome to the bot.\n\n"
-"Available features:\n"
-"- /roleplay — Choose Male or Female category & roleplay character\n"
-"- /tone <deep|romantic|care|flirty|bold> — Set reply tone\n"
-"- /name <custom_name> — Set character name\n"
-"- /lang <auto|hinglish|english|hindi|telugu> — Set language\n" "- /prompt <description> — Generate a detailed prompt from text (or send an image)\n"
-"- /reset — Clear chat history\n"
-"- /guild — Guild commands overview\n"
-"- Send any text, image, or sticker to chat!"
-)
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Show available commands."""
-if not update.message:
-return
-await update.message.reply_text(
-"Commands:\n"
-"/start - Start the bot\n"
-"/help - Show this help menu\n"
-"/roleplay - Pick a category (Male/Female) and roleplay character\n"
-"/role <key> - Switch character directly\n"
-"/tone <preset> - Set tone (deep, romantic, care, flirty, bold)\n"
-"/name <name> - Set custom persona name\n"
-"/lang <lang> - Set language (auto, hinglish, english, hindi, telugu)\n"
-"/prompt <text> - Generate an AI prompt from text (or send a photo)\n"
-"/reset - Reset conversation history\n"
-"/guild - Guild menu\n"
-"/guild_create <name> - Create a guild\n"
-"/guild_join <name> - Join an existing guild\n"
-"/guild_info - View your current guild\n"
-"/guild_leave - Leave your current guild"
-)
-# ---------------- ROLEPLAY COMMANDS ---------------- #
-async def roleplay_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Show inline keyboard to select Male or Female roleplay category."""
-if not update.message:
-return
-keyboard = [
-[InlineKeyboardButton("Male Category (Wife, Girlfriend, Call Girl, Aunty, Bhabi)",
-callback_data="cat:male")],
-[InlineKeyboardButton("Female Category (Sasur Ji, Uncle, Boyfriend, Call Boy)",
-callback_data="cat:female")],
-]
-await update.message.reply_text(
-"Choose a Roleplay category:",
-reply_markup=InlineKeyboardMarkup(keyboard),
-) async def role_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle inline button selection for category and roleplay character."""
-query = update.callback_query
-if not query or not query.data:
-return
-await query.answer()
-if query.data.startswith("cat:"):
-category = query.data.split(":", 1)[1]
-roles = ROLE_CATEGORIES.get(category, ROLE_CATEGORIES["male"])
-session = get_session(query.from_user.id)
-session["category"] = category
-keyboard = []
-row = []
-for key, label in roles:
-row.append(InlineKeyboardButton(label, callback_data=f"role:{key}"))
-if len(row) == 2:
-keyboard.append(row)
-row = []
-if row:
-keyboard.append(row)
-keyboard.append([InlineKeyboardButton("⬅️ Back to Categories",
-callback_data="cat_menu")])
-cat_title = "Male" if category == "male" else "Female"
-await query.edit_message_text(
-f"Choose a role in the {cat_title} category:",
-reply_markup=InlineKeyboardMarkup(keyboard),
-)
-return
-if query.data == "cat_menu":
-keyboard = [
-[InlineKeyboardButton("Male Category (Wife, Girlfriend, Call Girl, Aunty, Bhabi)",
-callback_data="cat:male")],
-[InlineKeyboardButton("Female Category (Sasur Ji, Uncle, Boyfriend, Call Boy)",
-callback_data="cat:female")],
-]
-await query.edit_message_text(
-"Choose a Roleplay category:",
-reply_markup=InlineKeyboardMarkup(keyboard),
-) return
-if query.data.startswith("role:"):
-selected = query.data.split(":", 1)[1]
-key = resolve_role_key(selected)
-cfg = get_role_config(key)
-session = get_session(query.from_user.id)
-session["character"] = key
-session["history"] = []
-await query.edit_message_text(
-f"Roleplay character set to: {cfg['label']} ({cfg['style']}).\n"
-"Send a message or sticker to begin!"
-)
-async def set_role(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set roleplay character by command argument."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-await roleplay_menu(update, context)
-return
-key = resolve_role_key(" ".join(context.args))
-cfg = get_role_config(key)
-session = get_session(update.effective_user.id)
-session["character"] = key
-session["history"] = []
-await update.message.reply_text(f"Character switched to: {cfg['label']} ({cfg['style']})")
-async def set_tone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set roleplay tone preset."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-presets = ", ".join(roleplay.TONE_PRESETS.keys()) if roleplay and hasattr(roleplay,
-"TONE_PRESETS") else "deep, romantic, care, flirty, bold"
-await update.message.reply_text(f"Usage: /tone <{presets}>")
-return
-tone = context.args[0].strip().lower()
-session = get_session(update.effective_user.id)
-session["tone"] = tone
-await update.message.reply_text(f"Tone set to: {tone}")
-async def set_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set custom persona name.""" if not update.message or not update.effective_user:
-return
-raw_name = " ".join(context.args).strip() if context.args else ""
-cleaned = roleplay.sanitize_custom_name(raw_name) if roleplay and hasattr(roleplay,
-"sanitize_custom_name") else raw_name[:32]
-session = get_session(update.effective_user.id)
-session["custom_name"] = cleaned
-await update.message.reply_text(f"Custom name set to: {cleaned or 'default'}")
-async def set_lang(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set preferred reply language."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-await update.message.reply_text("Usage: /lang <auto|hinglish|english|hindi|telugu|tamil|kannada|malayalam>")
-return
-lang = context.args[0].strip().lower()
-session = get_session(update.effective_user.id)
-session["lang"] = lang
-await update.message.reply_text(f"Language preference set to: {lang}")
-async def reset_session(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Clear conversation history."""
-if not update.message or not update.effective_user:
-return
-session = get_session(update.effective_user.id)
-session["history"] = []
-await update.message.reply_text("Chat history cleared.")
-# ---------------- PROMPT GENERATION COMMANDS ---------------- #
-async def prompt_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
-None:
-"""Generate a detailed image prompt from user text."""
-if not update.message:
-return
-description = " ".join(context.args).strip()
-if not description:
-await update.message.reply_text("Usage: /prompt <describe your image or scene>")
-return
-generated = build_image_or_text_prompt(description, is_image=False)
-await update.message.reply_text(generated) async def handle_image(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle incoming photos/images and generate a prompt from caption or image metadata."""
-message = update.message
-if not message:
-return
-if await handle_link_violation(update, context):
-return
-caption = (message.caption or "").strip()
-if message.photo:
-largest = message.photo[-1]
-base_desc = caption or f"Photo ({largest.width}x{largest.height} resolution)"
-elif message.document and (message.document.mime_type or "").startswith("image/"):
-base_desc = caption or f"Image file: {message.document.file_name or 'uploaded image'}"
-else:
-return
-generated = build_image_or_text_prompt(base_desc, is_image=True)
-await message.reply_text(generated)
-# ---------------- GUILD COMMANDS ---------------- #
-async def guild_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Display guild commands."""
-if not update.message:
-return
-await update.message.reply_text(
-"Guild Commands:\n"
-"/guild_create <name> - Create a new guild\n"
-"/guild_join <name> - Join an existing guild\n"
-"/guild_info - View your current guild details\n"
-"/guild_leave - Leave your current guild"
-)
-async def guild_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Create a new guild."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-await update.message.reply_text("Usage: /guild_create <guild_name>")
-return
-guild_name = " ".join(context.args).strip()[:40]
-key = guild_name.lower() user_id = update.effective_user.id
-if key in GUILDS:
-await update.message.reply_text(f"Guild '{guild_name}' already exists.")
-return
-GUILDS[key] = {
-"name": guild_name,
-"leader": user_id,
-"members": {user_id},
-}
-USER_GUILD[user_id] = key
-await update.message.reply_text(f"Guild '{guild_name}' created! You are the leader.")
-async def guild_join(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Join an existing guild."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-await update.message.reply_text("Usage: /guild_join <guild_name>")
-return
-guild_name = " ".join(context.args).strip()
-key = guild_name.lower()
-user_id = update.effective_user.id
-if key not in GUILDS:
-await update.message.reply_text(f"Guild '{guild_name}' not found.")
-return
-old_guild = USER_GUILD.get(user_id)
-if old_guild and old_guild in GUILDS:
-GUILDS[old_guild]["members"].discard(user_id)
-GUILDS[key]["members"].add(user_id)
-USER_GUILD[user_id] = key
-await update.message.reply_text(f"You joined guild '{GUILDS[key]['name']}'!")
-async def guild_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Show details about the user's current guild."""
-if not update.message or not update.effective_user:
-return
-user_id = update.effective_user.id
-key = USER_GUILD.get(user_id)
-if not key or key not in GUILDS: await update.message.reply_text("You are not in a guild. Use /guild_create or /guild_join.")
-return
-guild = GUILDS[key]
-role = "Leader" if guild["leader"] == user_id else "Member"
-await update.message.reply_text(
-f"Guild: {guild['name']}\n"
-f"Your Role: {role}\n"
-f"Members: {len(guild['members'])}"
-)
-async def guild_leave(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Leave the current guild."""
-if not update.message or not update.effective_user:
-return
-user_id = update.effective_user.id
-key = USER_GUILD.pop(user_id, None)
-if not key or key not in GUILDS:
-await update.message.reply_text("You are not currently in a guild.")
-return
-guild = GUILDS[key]
-guild["members"].discard(user_id)
-if not guild["members"]:
-del GUILDS[key]
-await update.message.reply_text(f"You left guild '{guild['name']}'.")
-# ---------------- MESSAGE & STICKER HANDLERS ---------------- #
-async def process_user_input(update: Update, user_text: str) -> None:
-"""Process text or sticker-derived input with roleplay prompt building."""
-message = update.message
-user = update.effective_user
-if not message or not user:
-return
-session = get_session(user.id)
-history = session["history"]
-cfg = get_role_config(session["character"])
-if roleplay and hasattr(roleplay, "build_roleplay_prompt"):
-prompt, system_inst = roleplay.build_roleplay_prompt(
-user_text=user_text,
-history=history,
-tone=session["tone"],
-preferred_lang=session["lang"], character_key=session["character"],
-custom_name=session["custom_name"] or None,
-)
-raw_reply = f"[{cfg['label']}] Got your message: {user_text}"
-reply = roleplay.clean_roleplay_reply(
-raw_reply,
-custom_name=session["custom_name"] or None,
-)
-logger.debug("System instruction built (%d chars), prompt (%d chars)", len(system_inst),
-len(prompt))
-else:
-display_name = session["custom_name"] or cfg["label"]
-reply = f"[{display_name}] ({session['tone']}): {user_text}"
-history.append(f"User: {user_text}")
-history.append(f"Assistant: {reply}")
-if len(history) > 20:
-session["history"] = history[-20:]
-await message.reply_text(reply)
-async def handle_sticker(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle incoming Telegram stickers."""
-message = update.message
-if not message:
-return
-if message.sticker:
-user_text = message.sticker.emoji or "stickers"
-logger.info("Received sticker: %s (file_id=%s)", user_text, message.sticker.file_id)
-await process_user_input(update, user_text)
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle standard text messages and stickers routed here."""
-message = update.message
-if not message:
-return
-if await handle_link_violation(update, context):
-return
-if message.sticker:
-user_text = message.sticker.emoji or "stickers"
-elif message.text: user_text = message.text.strip()
-else:
-return
-logger.info(
-"Received message from %s: %s",
-update.effective_user.id if update.effective_user else "unknown",
-user_text,
-)
-await process_user_input(update, user_text)
-def main() -> None:
-"""Start the Telegram bot."""
-token = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-application = ApplicationBuilder().token(token).build()
-# Core commands
-application.add_handler(CommandHandler("start", start))
-application.add_handler(CommandHandler("help", help_command))
-# Roleplay commands
-application.add_handler(CommandHandler("roleplay", roleplay_menu))
-application.add_handler(CommandHandler("role", set_role))
-application.add_handler(CommandHandler("tone", set_tone))
-application.add_handler(CommandHandler("name", set_name))
-application.add_handler(CommandHandler("lang", set_lang))
-application.add_handler(CommandHandler("reset", reset_session))
-application.add_handler(CallbackQueryHandler(role_callback, pattern=r"^(cat:|cat_menu$|role:)"))
-# Prompt generation commands & image handlers
-application.add_handler(CommandHandler("prompt", prompt_command))
-application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE,
-handle_image))
-# Guild commands
-application.add_handler(CommandHandler("guild", guild_menu))
-application.add_handler(CommandHandler("guild_create", guild_create))
-application.add_handler(CommandHandler("guild_join", guild_join))
-application.add_handler(CommandHandler("guild_info", guild_info))
-application.add_handler(CommandHandler("guild_leave", guild_leave))
-# Message & sticker handlers
-application.add_handler(MessageHandler(filters.Sticker.ALL, handle_sticker)) application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,
-handle_message))
-logger.info("Bot started with Roleplay categories, Link Moderation, Prompt Generation, Guild commands, and Sticker handling.")
-application.run_polling()
+GEMINI_TIMEOUT_SEC = 25.0
+
+prompt_engine = PromptEngine(CODES_FILE if CODES_FILE.exists() else FALLBACK_CODES_FILE)
+
+
+def is_bot_updating() -> bool:
+    env_flag = os.getenv("BOT_UPDATING", "").strip().lower() in {"1", "true", "yes", "on"}
+    return env_flag or MAINTENANCE_FILE.exists()
+
+
+def _load_user_langs() -> dict[str, str]:
+    if not LANG_STATE_FILE.exists():
+        return {}
+    try:
+        raw = LANG_STATE_FILE.read_text(encoding="utf-8-sig").strip()
+        if not raw:
+            return {}
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_user_lang(user_id: int, lang_code: str) -> None:
+    state = _load_user_langs()
+    state[str(user_id)] = lang_code
+    LANG_STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def get_user_lang(user_id: int) -> str:
+    lang = _load_user_langs().get(str(user_id), "hi")
+    return lang if lang in SUPPORTED_LANGUAGES else "hi"
+
+
+def _load_known_users() -> set[int]:
+    if not USERS_FILE.exists():
+        return set()
+    try:
+        data = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return {int(x) for x in data}
+    except Exception:
+        pass
+    return set()
+
+
+def track_user(uid: int) -> int:
+    users = _load_known_users()
+    users.add(int(uid))
+    try:
+        USERS_FILE.write_text(json.dumps(sorted(users)), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("Failed to save known users: %s", exc)
+    return len(users)
+
+
+def _load_roleplay_profiles() -> dict[str, dict[str, str]]:
+    if not ROLEPLAY_STATE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(ROLEPLAY_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def get_roleplay_profile(uid: int) -> dict[str, str]:
+    prof = _load_roleplay_profiles().get(str(uid), {})
+    if not isinstance(prof, dict):
+        prof = {}
+    char_key = resolve_character_key(prof.get("character") or DEFAULT_CHARACTER)
+    custom_name = sanitize_custom_name(prof.get("name"))
+    return {"character": char_key, "name": custom_name}
+
+
+def save_roleplay_profile(
+    uid: int,
+    character: str | None = None,
+    name: str | None = None,
+) -> dict[str, str]:
+    all_profiles = _load_roleplay_profiles()
+    current = get_roleplay_profile(uid)
+    if character is not None:
+        current["character"] = resolve_character_key(character)
+    if name is not None:
+        current["name"] = sanitize_custom_name(name)
+    all_profiles[str(uid)] = current
+    try:
+        ROLEPLAY_STATE_FILE.write_text(
+            json.dumps(all_profiles, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        logger.warning("Failed to save roleplay profile: %s", exc)
+    return current
+
+
+# --- User State ---
+USER_MODE: dict[int, str] = {}       # chat | roleplay | prompt
+USER_VIBE: dict[int, str] = {}
+USER_TONE: dict[int, str] = {}
+ROLEPLAY_HIST: dict[int, list[str]] = {}
+USER_LOCKS: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+async def log_activity(
+    context: ContextTypes.DEFAULT_TYPE,
+    update: Update,
+    action: str,
+    detail: str = "",
+) -> None:
+    if not LOG_CHAT_ID:
+        return
+    user = update.effective_user
+    if not user:
+        return
+    uid = user.id
+    username = f"@{user.username}" if user.username else "NoUsername"
+    name = (user.first_name or "").strip()
+    mode = USER_MODE.get(uid, "chat")
+    chat_type = update.effective_chat.type if update.effective_chat else "unknown"
+    msg = (
+        f"User: {name} ({username})\n"
+        f"ID: {uid} | Chat: {chat_type} | Mode: {mode}\n"
+        f"Action: {action}\n"
+        f"Text: {detail[:500]}"
+    )
+    try:
+        await context.bot.send_message(chat_id=int(LOG_CHAT_ID), text=msg)
+    except Exception as exc:
+        logger.warning("Log send failed: %s", exc)
+
+
+async def _text_to_voice_bytes(text: str, lang_code: str, gender: str = "female") -> bytes | None:
+    try:
+        import edge_tts
+    except ImportError:
+        return None
+
+    voice_map = VOICE_MAP_MALE if gender == "male" else VOICE_MAP_FEMALE
+    voice = voice_map.get(lang_code, "hi-IN-SwaraNeural")
+    buf = io.BytesIO()
+    try:
+        communicate = edge_tts.Communicate(text[:600], voice=voice)
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                buf.write(chunk["data"])
+        data = buf.getvalue()
+        return data if data else None
+    except Exception as exc:
+        logger.warning("TTS failed (%s): %s", voice, exc)
+        return None
+
+
+def sanitize_brand_text(text: str) -> str:
+    replacements = [
+        ("as an AI", f"as {BRAND_NAME}"),
+        ("AI assistant", f"{BRAND_NAME} assistant"),
+        ("Google AI", BRAND_NAME),
+        ("Gemini AI", BRAND_NAME),
+        ("Ruby", BRAND_NAME),
+    ]
+    out = text or ""
+    for old, new in replacements:
+        out = re.sub(re.escape(old), new, out, flags=re.IGNORECASE)
+    return out
+
+
+def build_gemini_system_instruction(mode: str, lang_code: str) -> str:
+    lang_label = SUPPORTED_LANGUAGES.get(lang_code, "Hindi (हिंदी)")
+    base = (
+        f"Your name is {BRAND_NAME}. Never call yourself an AI, bot, or model. "
+        f"Always reply naturally in {lang_label}."
+    )
+    if mode == "roleplay":
+        return f"{base} Stay in character for conversational roleplay while keeping responses grounded."
+    return f"{base} Be helpful, clear, and concise for chat and prompt guidance."
+
+
+def reload_codes() -> dict[str, str]:
+    return prompt_engine.reload()
+
+
+def clean_text(text: str) -> str:
+    text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text or "", flags=re.MULTILINE)
+    text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
+    text = text.replace("**", "").replace("__", "")
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return sanitize_brand_text(text).strip()
+
+
+def build_options_keyboard(uid: int) -> InlineKeyboardMarkup:
+    mode = USER_MODE.get(uid, "chat")
+    lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    active_char = profile["character"]
+
+    def m_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if mode == key else text
+
+    def l_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if lang == key else text
+
+    def c_label(key: str, text: str) -> str:
+        return f"[✓] {text}" if active_char == key else text
+
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(m_label("chat", "Chat"), callback_data="mode:chat"),
+                InlineKeyboardButton(m_label("roleplay", "Roleplay"), callback_data="mode:roleplay"),
+                InlineKeyboardButton(m_label("prompt", "Prompt"), callback_data="mode:prompt"),
+            ],
+            [
+                InlineKeyboardButton(c_label("brother", "Brother"), callback_data="char:brother"),
+                InlineKeyboardButton(c_label("sister", "Sister"), callback_data="char:sister"),
+                InlineKeyboardButton(c_label("father", "Father"), callback_data="char:father"),
+            ],
+            [
+                InlineKeyboardButton(c_label("mother", "Mother"), callback_data="char:mother"),
+                InlineKeyboardButton(c_label("bhabi", "Bhabi"), callback_data="char:bhabi"),
+                InlineKeyboardButton(c_label("wife", "Wife"), callback_data="char:wife"),
+            ],
+            [
+                InlineKeyboardButton(c_label("girlfriend", "Girlfriend"), callback_data="char:girlfriend"),
+                InlineKeyboardButton(c_label("boyfriend", "Boyfriend"), callback_data="char:boyfriend"),
+                InlineKeyboardButton(c_label("lover", "Lover"), callback_data="char:lover"),
+            ],
+            [
+                InlineKeyboardButton(c_label("companion", "Companion"), callback_data="char:companion"),
+            ],
+            [
+                InlineKeyboardButton(l_label("hi", "हिंदी"), callback_data="lang:hi"),
+                InlineKeyboardButton(l_label("te", "తెలుగు"), callback_data="lang:te"),
+                InlineKeyboardButton(l_label("ta", "தமிழ்"), callback_data="lang:ta"),
+            ],
+            [
+                InlineKeyboardButton(l_label("kn", "ಕನ್ನಡ"), callback_data="lang:kn"),
+                InlineKeyboardButton(l_label("ml", "മലയാളം"), callback_data="lang:ml"),
+                InlineKeyboardButton(l_label("en", "English"), callback_data="lang:en"),
+            ],
+        ]
+    )
+
+
+async def _run_with_action(update: Update, action: ChatAction, coro):
+    if not update.message or not update.effective_chat:
+        return await coro
+
+    chat_id = update.effective_chat.id
+    stop_event = asyncio.Event()
+
+    async def _action_loop():
+        while not stop_event.is_set():
+            try:
+                await update.get_bot().send_chat_action(chat_id=chat_id, action=action)
+            except Exception:
+                pass
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=4.0)
+            except asyncio.TimeoutError:
+                pass
+
+    task = asyncio.create_task(_action_loop())
+    try:
+        return await coro
+    finally:
+        stop_event.set()
+        await task
+
+
+def _ask_gemini(prompt: str, system_inst: str, temperature: float = 0.85) -> str:
+    if client is None:
+        return "GEMINI_API_KEY missing hai Railway Variables mein."
+    try:
+        resp = client.models.generate_content(
+            model=TEXT_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_inst + CLEAN_PLAIN_TEXT_RULE,
+                temperature=temperature,
+            ),
+        )
+        return clean_text(resp.text or "") or f"Hmm, {BRAND_NAME} ko ek second do... phir se bolo?"
+    except Exception as exc:
+        logger.error("Gemini error: %s", exc)
+        return f"Connection mein thodi dikkat aayi: {exc}"
+
+
+async def generate_gemini_reply(
+    system_instruction: str,
+    user_text: str,
+    update: Update | None = None,
+    temperature: float = 0.85,
+) -> str:
+    coro = asyncio.to_thread(_ask_gemini, user_text, system_instruction, temperature)
+    try:
+        if update is not None:
+            return await asyncio.wait_for(
+                _run_with_action(update, ChatAction.TYPING, coro),
+                timeout=GEMINI_TIMEOUT_SEC,
+            )
+        return await asyncio.wait_for(coro, timeout=GEMINI_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        logger.warning("Gemini timeout after %ss", GEMINI_TIMEOUT_SEC)
+        return "Thoda network slow hai... ek baar phir bhejo?"
+
+
+def _generate_image_bytes(final_prompt: str) -> bytes | None:
+    if client is None:
+        return None
+    res = client.models.generate_images(
+        model=IMAGE_MODEL,
+        prompt=final_prompt,
+        config=types.GenerateImagesConfig(number_of_images=1),
+    )
+    if res.generated_images:
+        return res.generated_images[0].image.image_bytes
+    return None
+
+
+async def _send_chat_reply(update: Update, uid: int, text: str):
+    if not update.message:
+        return
+    lang_code = get_user_lang(uid)
+    sys_inst = build_gemini_system_instruction("chat", lang_code)
+    reply = await generate_gemini_reply(sys_inst, text, update=update, temperature=0.65)
+    await update.message.reply_text(reply[:4000])
+
+
+async def _send_prompt_builder_reply(update: Update, uid: int, raw_text: str):
+    if not update.message:
+        return
+
+    cleaned = " ".join((raw_text or "").strip().split())
+    if not cleaned:
+        await update.message.reply_text("Example: /prompt net saree golden hour")
+        return
+
+    mixed_base, matched_keys = prompt_engine.build_text_prompt(cleaned)
+    mixed_input = mixed_base or cleaned
+    logger.info("PROMPT_DEBUG uid=%s keys=%s mixed_len=%s", uid, matched_keys, len(mixed_input))
+
+    sys_inst = (
+        "You are an image prompt builder. Combine the user's text and preset hints "
+        "into one rich, clear photography/image generation prompt in plain English. "
+        "Do not add explanations, headings, or markdown."
+    )
+    user_payload = (
+        f"User input: {cleaned}\n"
+        f"Matched presets: {', '.join(matched_keys) if matched_keys else 'none'}\n"
+        f"Combined base: {mixed_input}"
+    )
+
+    final_prompt = await generate_gemini_reply(
+        sys_inst, user_payload, update=update, temperature=0.7
+    )
+
+    if matched_keys:
+        reply = f"Matched: {', '.join(matched_keys)}\nPrompt: {final_prompt}"
+    else:
+        reply = f"Prompt: {final_prompt}"
+
+    await update.message.reply_text(reply[:4000])
+
+
+async def _send_roleplay_reply(update: Update, uid: int, text: str):
+    if not update.message:
+        return
+
+    async with USER_LOCKS[uid]:
+        profile = get_roleplay_profile(uid)
+        char_key = profile["character"]
+        custom_name = profile["name"]
+        char_label = get_character_config(char_key)["label"]
+        display_name = custom_name or char_label
+
+        vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
+        tone = USER_TONE.get(uid, "romantic")
+        lang_code = get_user_lang(uid)
+        hist = ROLEPLAY_HIST.get(uid, [])[-4:]
+
+        prompt, system_inst = build_roleplay_prompt(
+            user_text=text,
+            history=hist,
+            persona_name=BRAND_NAME,
+            vibe=vibe,
+            tone=tone,
+            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
+            character_key=char_key,
+            custom_name=custom_name,
+        )
+        system_inst = f"{build_gemini_system_instruction('roleplay', lang_code)} {system_inst}"
+
+        raw = await generate_gemini_reply(system_inst, prompt, update=update, temperature=0.88)
+        reply = sanitize_brand_text(
+            clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+        )
+
+        if looks_robotic(reply) and "network slow" not in reply.lower():
+            retry_prompt = f"Reply as {display_name} ({char_label}) in 1-2 short lines. User: {text}"
+            retry_raw = await generate_gemini_reply(system_inst, retry_prompt, update=update, temperature=0.9)
+            cleaned_retry = sanitize_brand_text(
+                clean_roleplay_reply(retry_raw, BRAND_NAME, custom_name=custom_name)
+            )
+            reply = (
+                f"Main {display_name} hoon... yahin hoon. Batao kya chal raha hai?"
+                if looks_robotic(cleaned_retry)
+                else cleaned_retry
+            )
+
+        hist.append(f"User: {text}")
+        hist.append(f"{display_name}: {reply}")
+        ROLEPLAY_HIST[uid] = hist[-6:]
+
+        await update.message.reply_text(reply[:4000])
+
+
+# --- Commands ---
+async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    await log_activity(context, update, "/start")
+    USER_MODE.setdefault(uid, "chat")
+    await update.message.reply_text(
+        f"{BRAND_NAME} ready hai. Mode, character aur language chunein:\n"
+        "/options - Mode, Character & Language buttons\n"
+        "/character <role> [name] - Select roleplay character\n"
+        "/name <custom_name> - Set custom character name\n"
+        "/chat <msg> - Normal chat\n"
+        "/roleplay <msg> - Roleplay (voice notes supported)\n"
+        "/prompt <text> - Text prompt expansion\n"
+        "/lang - Language menu\n"
+        "/vibe <deep|romantic|care|flirty|bold>\n"
+        "/reloadcodes - Reload presets\n"
+        "/img <prompt> - Image\n"
+        "/stats - Known users count\n"
+        "/repair on|off - Maintenance mode\n"
+        "/reset - Reset memory",
+        reply_markup=build_options_keyboard(uid),
+    )
+
+
+async def character_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    args = context.args or []
+    if not args:
+        names = ", ".join(key for key, _ in list_characters())
+        profile = get_roleplay_profile(uid)
+        cur_name = profile["name"] or "(default)"
+        await update.message.reply_text(
+            f"Current: {profile['character']} | Name: {cur_name}\n"
+            f"Use: /character <role> [custom_name]\n"
+            f"Roles: {names}"
+        )
+        return
+
+    raw_role = args[0].lower()
+    resolved = resolve_character_key(raw_role)
+    custom_name = sanitize_custom_name(" ".join(args[1:])) if len(args) > 1 else None
+    profile = save_roleplay_profile(uid, character=resolved, name=custom_name)
+    USER_MODE[uid] = "roleplay"
+    ROLEPLAY_HIST[uid] = []
+
+    label = get_character_config(profile["character"])["label"]
+    display = profile["name"] or label
+    await update.message.reply_text(
+        f"{BRAND_NAME} roleplay set: {label} ({display}). Mode: roleplay ON."
+    )
+
+
+async def name_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    raw = " ".join(context.args or []).strip()
+    if not raw:
+        profile = get_roleplay_profile(uid)
+        await update.message.reply_text(
+            f"Current name: {profile['name'] or '(default)'}\n"
+            "Use: /name Priya  (ya /name reset)"
+        )
+        return
+
+    if raw.lower() in {"reset", "default", "clear"}:
+        profile = save_roleplay_profile(uid, name="")
+        await update.message.reply_text(f"Custom name reset. Role: {profile['character']}")
+        return
+
+    cleaned = sanitize_custom_name(raw)
+    if not cleaned:
+        await update.message.reply_text("Valid naam likhein, jaise: /name Priya")
+        return
+
+    profile = save_roleplay_profile(uid, name=cleaned)
+    USER_MODE[uid] = "roleplay"
+    await update.message.reply_text(
+        f"Name set: {profile['name']} (Role: {profile['character']})"
+    )
+
+
+async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    total = len(_load_known_users())
+    await update.message.reply_text(f"{BRAND_NAME} tracked users: {total}")
+
+
+async def options_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    mode = USER_MODE.get(uid, "chat")
+    lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    display_name = profile["name"] or get_character_config(profile["character"])["label"]
+    await update.message.reply_text(
+        f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
+        f"Language: {SUPPORTED_LANGUAGES[lang]}",
+        reply_markup=build_options_keyboard(uid),
+    )
+
+
+async def lang_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    arg = (" ".join(context.args)).strip().lower()
+    if arg in SUPPORTED_LANGUAGES:
+        _save_user_lang(uid, arg)
+        await update.message.reply_text(f"{BRAND_NAME} language set: {SUPPORTED_LANGUAGES[arg]}")
+        return
+    await update.message.reply_text(
+        f"{BRAND_NAME} ki language chunein:",
+        reply_markup=build_options_keyboard(uid),
+    )
+
+
+async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.data or not query.from_user:
+        return
+    await query.answer()
+    uid = query.from_user.id
+    track_user(uid)
+    data = query.data
+
+    if data.startswith("mode:"):
+        mode = data.split(":", 1)[1]
+        if mode in {"chat", "roleplay", "prompt"}:
+            USER_MODE[uid] = mode
+    elif data.startswith("char:"):
+        char_key = data.split(":", 1)[1]
+        save_roleplay_profile(uid, character=char_key)
+        USER_MODE[uid] = "roleplay"
+        ROLEPLAY_HIST[uid] = []
+    elif data.startswith("lang:"):
+        lang = data.split(":", 1)[1]
+        if lang in SUPPORTED_LANGUAGES:
+            _save_user_lang(uid, lang)
+
+    mode = USER_MODE.get(uid, "chat")
+    lang = get_user_lang(uid)
+    profile = get_roleplay_profile(uid)
+    display_name = profile["name"] or get_character_config(profile["character"])["label"]
+    try:
+        await query.edit_message_text(
+            f"{BRAND_NAME} | Mode: {mode} | Role: {profile['character']} ({display_name}) | "
+            f"Language: {SUPPORTED_LANGUAGES[lang]}",
+            reply_markup=build_options_keyboard(uid),
+        )
+    except Exception:
+        pass
+
+
+async def chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    USER_MODE[uid] = "chat"
+    text = " ".join(context.args).strip()
+    if not text:
+        await update.message.reply_text(f"{BRAND_NAME} chat mode ON.")
+        return
+    await _send_chat_reply(update, uid, text)
+
+
+async def prompt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+
+    uid = update.effective_user.id
+    track_user(uid)
+    USER_MODE[uid] = "prompt"
+    raw = " ".join(context.args).strip()
+    await log_activity(context, update, "/prompt", raw)
+    if not raw:
+        await update.message.reply_text("Prompt mode ON. Example: /prompt net saree golden hour")
+        return
+
+    await _send_prompt_builder_reply(update, uid, raw)
+
+
+async def roleplay_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    USER_MODE[uid] = "roleplay"
+    text = " ".join(context.args).strip()
+    if not text:
+        await update.message.reply_text(f"{BRAND_NAME} roleplay mode ON.")
+        return
+    await _send_roleplay_reply(update, uid, text)
+
+
+async def vibe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    track_user(uid)
+    raw = " ".join(context.args).strip()
+    if not raw:
+        await update.message.reply_text("Use: /vibe deep | romantic | care | flirty | bold")
+        return
+    key = raw.lower()
+    if key in {"deep", "romantic", "care", "flirty", "bold"}:
+        USER_TONE[uid] = key
+        USER_VIBE[uid] = DEFAULT_VIBE
+    else:
+        USER_VIBE[uid] = raw
+    USER_MODE[uid] = "roleplay"
+    ROLEPLAY_HIST[uid] = []
+    await update.message.reply_text(f"{BRAND_NAME} mood set: {raw}")
+
+
+async def reloadcodes_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    codes = reload_codes()
+    await update.message.reply_text(f"{BRAND_NAME}: {len(codes)} prompt presets reloaded.")
+
+
+async def maintenance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    arg = (context.args[0].lower() if context.args else "").strip()
+    if arg in {"on", "repair", "updating"}:
+        MAINTENANCE_FILE.write_text("updating", encoding="utf-8")
+        await update.message.reply_text(f"{BRAND_NAME} repair/updating mode ON.")
+    elif arg in {"off", "live"}:
+        if MAINTENANCE_FILE.exists():
+            MAINTENANCE_FILE.unlink()
+        await update.message.reply_text(f"{BRAND_NAME} is live again.")
+    else:
+        status = "ON (repair/updating)" if is_bot_updating() else "OFF (live)"
+        await update.message.reply_text(f"Status: {status}. Use /repair on or /repair off")
+
+
+async def img_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    if update.effective_user:
+        track_user(update.effective_user.id)
+    raw_prompt = " ".join(context.args).strip()
+    await log_activity(context, update, "/img", raw_prompt)
+    if not raw_prompt:
+        await update.message.reply_text("Example: /img net saree golden hour")
+        return
+
+    final_prompt, _ = prompt_engine.build_text_prompt(raw_prompt)
+    final_prompt = final_prompt or raw_prompt
+    try:
+        img_bytes = await _run_with_action(
+            update,
+            ChatAction.UPLOAD_PHOTO,
+            asyncio.to_thread(_generate_image_bytes, final_prompt),
+        )
+        if img_bytes:
+            bio = io.BytesIO(img_bytes)
+            bio.name = "output.jpg"
+            await update.message.reply_photo(photo=bio, caption=final_prompt[:1000])
+            return
+        await update.message.reply_text("Image generate nahi ho saki.")
+    except Exception as exc:
+        logger.error("Image error: %s", exc)
+        await update.message.reply_text(f"Image Error: {exc}")
+
+
+async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    uid = update.effective_user.id
+    ROLEPLAY_HIST[uid] = []
+    USER_MODE[uid] = "chat"
+    await update.message.reply_text(f"Reset done. {BRAND_NAME} chat mode ON.")
+
+
+async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(f"{BRAND_NAME} is currently under repair or updating.")
+        return
+
+    uid = update.effective_user.id
+    track_user(uid)
+
+    if USER_MODE.get(uid, "chat") != "roleplay":
+        await update.message.reply_text(
+            "Voice sirf roleplay mode mein chalega. Pehle /roleplay ya /options se Roleplay chunein."
+        )
+        return
+
+    if client is None:
+        await update.message.reply_text("GEMINI_API_KEY missing hai Railway Variables mein.")
+        return
+
+    voice = update.message.voice
+    if not voice:
+        return
+
+    async with USER_LOCKS[uid]:
+        tg_file = await voice.get_file()
+        buf = io.BytesIO()
+        await tg_file.download_to_memory(out=buf)
+        audio_bytes = buf.getvalue()
+        mime_type = voice.mime_type or "audio/ogg"
+
+        profile = get_roleplay_profile(uid)
+        char_key = profile["character"]
+        custom_name = profile["name"]
+        char_label = get_character_config(char_key)["label"]
+        display_name = custom_name or char_label
+
+        lang_code = get_user_lang(uid)
+        sys_inst = build_gemini_system_instruction("roleplay", lang_code)
+        vibe = USER_VIBE.get(uid, DEFAULT_VIBE)
+        tone = USER_TONE.get(uid, "romantic")
+        hist = ROLEPLAY_HIST.get(uid, [])[-4:]
+
+        _, rp_sys = build_roleplay_prompt(
+            user_text="(voice message)",
+            history=hist,
+            persona_name=BRAND_NAME,
+            vibe=vibe,
+            tone=tone,
+            preferred_lang=SUPPORTED_LANGUAGES.get(lang_code, "Hindi"),
+            character_key=char_key,
+            custom_name=custom_name,
+        )
+        full_sys = f"{sys_inst} {rp_sys}{CLEAN_PLAIN_TEXT_RULE}"
+
+        async def _run_voice():
+            return await asyncio.to_thread(
+                client.models.generate_content,
+                model=TEXT_MODEL,
+                contents=[
+                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                    "User ne voice note bheja hai. Uski baat samajh kar sirf in-character short roleplay reply do.",
+                ],
+                config=types.GenerateContentConfig(
+                    system_instruction=full_sys,
+                    temperature=0.88,
+                ),
+            )
+
+        try:
+            resp = await asyncio.wait_for(
+                _run_with_action(update, ChatAction.RECORD_VOICE, _run_voice()),
+                timeout=GEMINI_TIMEOUT_SEC,
+            )
+            raw = clean_text(resp.text or "")
+            reply = sanitize_brand_text(
+                clean_roleplay_reply(raw, BRAND_NAME, custom_name=custom_name)
+            )
+            if not reply:
+                reply = f"Main {display_name} hoon... awaaz thodi halka aayi, phir se bolo?"
+        except Exception as exc:
+            logger.error("Voice roleplay error: %s", exc)
+            await update.message.reply_text("Voice sunne mein dikkat aayi, ek baar phir bhejo.")
+            return
+
+        hist.append("User: [voice]")
+        hist.append(f"{display_name}: {reply}")
+        ROLEPLAY_HIST[uid] = hist[-6:]
+
+        await log_activity(context, update, "VOICE_ROLEPLAY", reply)
+
+        voice_gender = get_character_gender(char_key)
+        audio_out = await _text_to_voice_bytes(reply, lang_code, gender=voice_gender)
+        if audio_out:
+            bio = io.BytesIO(audio_out)
+            bio.name = "reply.mp3"
+            await update.message.reply_voice(voice=bio, caption=reply[:1000])
+        else:
+            await update.message.reply_text(reply[:4000])
+
+
+async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user:
+        return
+    if is_bot_updating():
+        await update.message.reply_text(
+            f"{BRAND_NAME} is currently under repair or updating. Please try again shortly."
+        )
+        return
+
+    uid = update.effective_user.id
+    track_user(uid)
+    text = (update.message.text or "").strip()
+    if not text:
+        return
+
+    mode = USER_MODE.get(uid, "chat")
+    logger.info("TEXT_HANDLER uid=%s mode=%s text=%s", uid, mode, text)
+    await log_activity(context, update, "TEXT", text)
+
+    if mode == "prompt":
+        await _send_prompt_builder_reply(update, uid, text)
+        return
+    if mode == "roleplay":
+        await _send_roleplay_reply(update, uid, text)
+        return
+    await _send_chat_reply(update, uid, text)
+
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    err = context.error
+    if isinstance(err, Conflict):
+        logger.error("Telegram Conflict: kahin aur bhi yahi token chal raha hai.")
+    elif isinstance(err, InvalidToken):
+        logger.error("Telegram InvalidToken: token check karein.")
+    else:
+        logger.error("Bot error: %s", err)
+
+
+def main():
+    if not BOT_TOKEN:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN or BOT_TOKEN missing in Railway Variables!")
+
+    logger.info("Starting %s bot... TEXT_MODEL=%s IMAGE_MODEL=%s", BRAND_NAME, TEXT_MODEL, IMAGE_MODEL)
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_error_handler(error_handler)
+
+    app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("stats", stats_cmd))
+    app.add_handler(CommandHandler("options", options_cmd))
+    app.add_handler(CommandHandler("character", character_cmd))
+    app.add_handler(CommandHandler("name", name_cmd))
+    app.add_handler(CommandHandler("chat", chat_cmd))
+    app.add_handler(CommandHandler("roleplay", roleplay_cmd))
+    app.add_handler(CommandHandler("prompt", prompt_cmd))
+    app.add_handler(CommandHandler("lang", lang_cmd))
+    app.add_handler(CommandHandler("vibe", vibe_cmd))
+    app.add_handler(CommandHandler("reloadcodes", reloadcodes_cmd))
+    app.add_handler(CommandHandler("repair", maintenance_cmd))
+    app.add_handler(CommandHandler("img", img_cmd))
+    app.add_handler(CommandHandler("reset", reset_cmd))
+    app.add_handler(CallbackQueryHandler(button_callback))
+    app.add_handler(MessageHandler(filters.VOICE, voice_handler))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_handler))
+
+    app.run_polling(drop_pending_updates=True)
+
+
 if __name__ == "__main__":
-main()
-import logging
-import re
-from typing import Dict, Any, List, Tuple
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import (
-ApplicationBuilder,
-CallbackQueryHandler,
-CommandHandler,
-ContextTypes,
-MessageHandler,
-filters,
-)
-try:
-import roleplay
-except ImportError:
-roleplay = None
-logging.basicConfig(
-format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-level=logging.INFO,
-)
-logger = logging.getLogger(__name__)
-# ---------------- ROLE DEFINITIONS ---------------- #
-ROLE_CATEGORIES: Dict[str, List[Tuple[str, str]]] = {
-"male": [
-("wife", "Wife"),
-("girlfriend", "Girlfriend"),
-("call_girl", "Call Girl"),
-("aunty", "Aunty"),
-("bhabi", "Bhabi"), ],
-"female": [
-("sasur_ji", "Sasur Ji"),
-("uncle", "Uncle"),
-("boyfriend", "Boyfriend"),
-("call_boy", "Call Boy"),
-],
-}
-ROLE_LABELS: Dict[str, str] = {
-key: label
-for items in ROLE_CATEGORIES.values()
-for key, label in items
-}
-ROLE_STYLES: Dict[str, str] = {
-"wife": "Warm, loving, attentive wife persona",
-"girlfriend": "Affectionate, playful, romantic girlfriend persona",
-"call_girl": "Bold, confident, flirty adult companion persona",
-"aunty": "Caring, mature, expressive aunty persona",
-"bhabi": "Friendly, warm, teasing bhabi persona",
-"sasur_ji": "Respectful, traditional, authoritative sasur ji persona",
-"uncle": "Friendly, experienced, protective uncle persona",
-"boyfriend": "Charming, supportive, romantic boyfriend persona",
-"call_boy": "Confident, bold, flirty male companion persona",
-}
-DEFAULT_ROLE = "wife"
-# ---------------- IN-MEMORY STATE STORES ---------------- #
-USER_SESSIONS: Dict[int, Dict[str, Any]] = {}
-GUILDS: Dict[str, Dict[str, Any]] = {}
-USER_GUILD: Dict[int, str] = {}
-LINK_STRIKES: Dict[Tuple[int, int], int] = {}
-MAX_LINK_WARNINGS = 2
-LINK_RE = re.compile(
-r"(?i)(?:https?://|www\.|t\.me/|bit\.ly/|discord\.gg/)\S+|"
-r"\b[a-z0-9-]+\.(?:com|net|org|io|co|in|info|xyz|me|gg|ly|app|site|online)\b"
-)
-def contains_link(message) -> bool: """Return True if a Telegram message contains a URL or link entity."""
-text = message.text or message.caption or ""
-if LINK_RE.search(text):
-return True
-entities = (message.entities or ()) + (message.caption_entities or ())
-return any(getattr(ent, "type", None) in ("url", "text_link") for ent in entities)
-async def handle_link_violation(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
-bool:
-"""Detect unwanted links in group messages, issue up to 2 warnings, and ban on strike 3."""
-message = update.message
-chat = update.effective_chat
-user = update.effective_user
-if not message or not chat or not user:
-return False
-if chat.type not in ("group", "supergroup"):
-return False
-if not contains_link(message):
-return False
-try:
-member = await chat.get_member(user.id)
-if member.status in ("administrator", "creator"):
-return False
-except Exception as exc:
-logger.warning("Could not verify member status in %s for %s: %s", chat.id, user.id, exc)
-try:
-await message.delete()
-except Exception as exc:
-logger.warning("Could not delete message with link from %s in %s: %s", user.id, chat.id,
-exc)
-key = (chat.id, user.id)
-strikes = LINK_STRIKES.get(key, 0) + 1
-LINK_STRIKES[key] = strikes
-if strikes <= MAX_LINK_WARNINGS:
-await context.bot.send_message(
-chat_id=chat.id,
-text=(
-f"⚠️ {user.mention_html()}, links are not allowed in this group! "
-f"Warning {strikes}/{MAX_LINK_WARNINGS}. " "A third violation will result in a ban."
-),
-parse_mode="HTML",
-)
-else:
-try:
-await context.bot.ban_chat_member(chat_id=chat.id, user_id=user.id)
-LINK_STRIKES.pop(key, None)
-await context.bot.send_message(
-chat_id=chat.id,
-text=(
-f"🚫 {user.mention_html()} has been banned for repeatedly sharing "
-"unwanted links (3rd strike)."
-),
-parse_mode="HTML",
-)
-except Exception as exc:
-logger.error("Failed to ban user %s in chat %s: %s", user.id, chat.id, exc)
-await context.bot.send_message(
-chat_id=chat.id,
-text=(
-f"⚠️ {user.mention_html()} reached strike {strikes} for sharing links, "
-"but I could not ban them (missing admin permissions)."
-),
-parse_mode="HTML",
-)
-return True
-def resolve_role_key(raw: str) -> str:
-"""Resolve a user-provided role name or key into a canonical role key."""
-cleaned = re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
-if cleaned in ROLE_LABELS:
-return cleaned
-for key, label in ROLE_LABELS.items():
-if cleaned == label.lower().replace(" ", "_"):
-return key
-if roleplay and hasattr(roleplay, "resolve_character_key"):
-return roleplay.resolve_character_key(raw)
-return DEFAULT_ROLE
-def get_role_config(role_key: str) -> Dict[str, str]: """Return label and style description for a role key."""
-if role_key in ROLE_LABELS:
-return {
-"key": role_key,
-"label": ROLE_LABELS[role_key],
-"style": ROLE_STYLES.get(role_key, "Expressive roleplay companion"),
-}
-if roleplay and hasattr(roleplay, "get_character_config"):
-return roleplay.get_character_config(role_key)
-return {
-"key": DEFAULT_ROLE,
-"label": ROLE_LABELS[DEFAULT_ROLE],
-"style": ROLE_STYLES[DEFAULT_ROLE],
-}
-def get_session(user_id: int) -> Dict[str, Any]:
-if user_id not in USER_SESSIONS:
-default_char = roleplay.DEFAULT_CHARACTER if roleplay and hasattr(roleplay,
-"DEFAULT_CHARACTER") else DEFAULT_ROLE
-USER_SESSIONS[user_id] = {
-"character": default_char,
-"category": "male",
-"tone": "bold",
-"custom_name": "",
-"lang": "auto",
-"history": [],
-}
-return USER_SESSIONS[user_id]
-def build_image_or_text_prompt(source_text: str, is_image: bool = False) -> str:
-"""Generate a detailed image-generation prompt from text or image caption/metadata."""
-cleaned = source_text.strip() or "cinematic portrait scene"
-kind = "Image-to-Prompt" if is_image else "Text-to-Prompt"
-return (
-f"[{kind}]\n"
-f"Subject: {cleaned}\n"
-"Style: ultra-detailed photorealistic, natural lighting, sharp focus, balanced composition,8k\n"
-"Camera: 50mm lens, shallow depth of field, soft bokeh background\n"
-"Negative Prompt: blurry, low quality, distorted anatomy, watermark, text overlay"
-) # ---------------- CORE COMMANDS ---------------- #
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Send a welcome message when /start is issued."""
-user = update.effective_user
-if not update.message or not user:
-return
-get_session(user.id)
-await update.message.reply_html(
-f"Hi {user.mention_html()}! Welcome to the bot.\n\n"
-"Available features:\n"
-"- /roleplay — Choose Male or Female category & roleplay character\n"
-"- /tone <deep|romantic|care|flirty|bold> — Set reply tone\n"
-"- /name <custom_name> — Set character name\n"
-"- /lang <auto|hinglish|english|hindi|telugu> — Set language\n"
-"- /prompt <description> — Generate a detailed prompt from text (or send an image)\n"
-"- /reset — Clear chat history\n"
-"- /guild — Guild commands overview\n"
-"- Send any text, image, or sticker to chat!"
-)
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Show available commands."""
-if not update.message:
-return
-await update.message.reply_text(
-"Commands:\n"
-"/start - Start the bot\n"
-"/help - Show this help menu\n"
-"/roleplay - Pick a category (Male/Female) and roleplay character\n"
-"/role <key> - Switch character directly\n"
-"/tone <preset> - Set tone (deep, romantic, care, flirty, bold)\n"
-"/name <name> - Set custom persona name\n"
-"/lang <lang> - Set language (auto, hinglish, english, hindi, telugu)\n"
-"/prompt <text> - Generate an AI prompt from text (or send a photo)\n"
-"/reset - Reset conversation history\n"
-"/guild - Guild menu\n"
-"/guild_create <name> - Create a guild\n"
-"/guild_join <name> - Join an existing guild\n"
-"/guild_info - View your current guild\n"
-"/guild_leave - Leave your current guild"
-) # ---------------- ROLEPLAY COMMANDS ---------------- #
-async def roleplay_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Show inline keyboard to select Male or Female roleplay category."""
-if not update.message:
-return
-keyboard = [
-[InlineKeyboardButton("Male Category (Wife, Girlfriend, ...)", callback_data="cat:male")],
-[InlineKeyboardButton("Female Category (Sasur Ji, Uncle, ...)",
-callback_data="cat:female")],
-]
-await update.message.reply_text(
-"Choose a Roleplay category:",
-reply_markup=InlineKeyboardMarkup(keyboard),
-)
-async def role_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle inline button selection for category and roleplay character."""
-query = update.callback_query
-if not query or not query.data:
-return
-await query.answer()
-if query.data.startswith("cat:"):
-category = query.data.split(":", 1)[1]
-roles = ROLE_CATEGORIES.get(category, ROLE_CATEGORIES["male"])
-session = get_session(query.from_user.id)
-session["category"] = category
-keyboard = []
-row = []
-for key, label in roles:
-row.append(InlineKeyboardButton(label, callback_data=f"role:{key}"))
-if len(row) == 2:
-keyboard.append(row)
-row = []
-if row:
-keyboard.append(row)
-keyboard.append([InlineKeyboardButton("⬅️ Back to Categories",
-callback_data="cat_menu")]) cat_title = "Male" if category == "male" else "Female"
-await query.edit_message_text(
-f"Choose a role in the {cat_title} category:",
-reply_markup=InlineKeyboardMarkup(keyboard),
-)
-return
-if query.data == "cat_menu":
-keyboard = [
-[InlineKeyboardButton("Male Category (Wife, Girlfriend, ...)", callback_data="cat:male")],
-[InlineKeyboardButton("Female Category (Sasur Ji, Uncle, ...)",
-callback_data="cat:female")],
-]
-await query.edit_message_text(
-"Choose a Roleplay category:",
-reply_markup=InlineKeyboardMarkup(keyboard),
-)
-return
-if query.data.startswith("role:"):
-selected = query.data.split(":", 1)[1]
-key = resolve_role_key(selected)
-cfg = get_role_config(key)
-session = get_session(query.from_user.id)
-session["character"] = key
-session["history"] = []
-await query.edit_message_text(
-f"Roleplay character set to: {cfg['label']} ({cfg['style']}).\n"
-"Send a message or sticker to begin!"
-)
-async def set_role(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set roleplay character by command argument."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-await roleplay_menu(update, context)
-return
-key = resolve_role_key(" ".join(context.args))
-cfg = get_role_config(key)
-session = get_session(update.effective_user.id)
-session["character"] = key
-session["history"] = [] await update.message.reply_text(f"Character switched to: {cfg['label']} ({cfg['style']})")
-async def set_tone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set roleplay tone preset."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-presets = ", ".join(roleplay.TONE_PRESETS.keys()) if roleplay and hasattr(roleplay,
-"TONE_PRESETS") else "deep, romantic, care, flirty, bold"
-await update.message.reply_text(f"Usage: /tone <{presets}>")
-return
-tone = context.args[0].strip().lower()
-session = get_session(update.effective_user.id)
-session["tone"] = tone
-await update.message.reply_text(f"Tone set to: {tone}")
-async def set_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set custom persona name."""
-if not update.message or not update.effective_user:
-return
-raw_name = " ".join(context.args).strip() if context.args else ""
-cleaned = roleplay.sanitize_custom_name(raw_name) if roleplay and hasattr(roleplay,
-"sanitize_custom_name") else raw_name[:32]
-session = get_session(update.effective_user.id)
-session["custom_name"] = cleaned
-await update.message.reply_text(f"Custom name set to: {cleaned or 'default'}")
-async def set_lang(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Set preferred reply language."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-await update.message.reply_text("Usage: /lang <auto|hinglish|english|hindi|telugu|tamil|
-kannada|malayalam>")
-return
-lang = context.args[0].strip().lower()
-session = get_session(update.effective_user.id)
-session["lang"] = lang
-await update.message.reply_text(f"Language preference set to: {lang}") async def reset_session(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Clear conversation history."""
-if not update.message or not update.effective_user:
-return
-session = get_session(update.effective_user.id)
-session["history"] = []
-await update.message.reply_text("Chat history cleared.")
-# ---------------- PROMPT GENERATION COMMANDS ---------------- #
-async def prompt_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
-None:
-"""Generate a detailed image prompt from user text."""
-if not update.message:
-return
-description = " ".join(context.args).strip()
-if not description:
-await update.message.reply_text("Usage: /prompt <describe your image or scene>")
-return
-generated = build_image_or_text_prompt(description, is_image=False)
-await update.message.reply_text(generated)
-async def handle_image(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle incoming photos/images and generate a prompt from caption or image metadata."""
-message = update.message
-if not message:
-return
-if await handle_link_violation(update, context):
-return
-caption = (message.caption or "").strip()
-if message.photo:
-largest = message.photo[-1]
-base_desc = caption or f"Photo ({largest.width}x{largest.height} resolution)"
-elif message.document and (message.document.mime_type or "").startswith("image/"):
-base_desc = caption or f"Image file: {message.document.file_name or 'uploaded image'}"
-else:
-return
-generated = build_image_or_text_prompt(base_desc, is_image=True)
-await message.reply_text(generated) # ---------------- GUILD COMMANDS ---------------- #
-async def guild_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Display guild commands."""
-if not update.message:
-return
-await update.message.reply_text(
-"Guild Commands:\n"
-"/guild_create <name> - Create a new guild\n"
-"/guild_join <name> - Join an existing guild\n"
-"/guild_info - View your current guild details\n"
-"/guild_leave - Leave your current guild"
-)
-async def guild_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Create a new guild."""
-if not update.message or not update.effective_user:
-return
-if not context.args:
-await update.message.reply_text("Usage: /guild_create <guild_name>")
-return
-guild_name = " ".join(context.args).strip()[:40]
-key = guild_name.lower()
-user_id = update.effective_user.id
-if key in GUILDS:
-await update.message.reply_text(f"Guild '{guild_name}' already exists.")
-return
-GUILDS[key] = {
-"name": guild_name,
-"leader": user_id,
-"members": {user_id},
-}
-USER_GUILD[user_id] = key
-await update.message.reply_text(f"Guild '{guild_name}' created! You are the leader.")
-async def guild_join(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Join an existing guild."""
-if not update.message or not update.effective_user: return
-if not context.args:
-await update.message.reply_text("Usage: /guild_join <guild_name>")
-return
-guild_name = " ".join(context.args).strip()
-key = guild_name.lower()
-user_id = update.effective_user.id
-if key not in GUILDS:
-await update.message.reply_text(f"Guild '{guild_name}' not found.")
-return
-old_guild = USER_GUILD.get(user_id)
-if old_guild and old_guild in GUILDS:
-GUILDS[old_guild]["members"].discard(user_id)
-GUILDS[key]["members"].add(user_id)
-USER_GUILD[user_id] = key
-await update.message.reply_text(f"You joined guild '{GUILDS[key]['name']}'!")
-async def guild_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Show details about the user's current guild."""
-if not update.message or not update.effective_user:
-return
-user_id = update.effective_user.id
-key = USER_GUILD.get(user_id)
-if not key or key not in GUILDS:
-await update.message.reply_text("You are not in a guild. Use /guild_create or /guild_join.")
-return
-guild = GUILDS[key]
-role = "Leader" if guild["leader"] == user_id else "Member"
-await update.message.reply_text(
-f"Guild: {guild['name']}\n"
-f"Your Role: {role}\n"
-f"Members: {len(guild['members'])}"
-)
-async def guild_leave(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Leave the current guild."""
-if not update.message or not update.effective_user:
-return
-user_id = update.effective_user.id key = USER_GUILD.pop(user_id, None)
-if not key or key not in GUILDS:
-await update.message.reply_text("You are not currently in a guild.")
-return
-guild = GUILDS[key]
-guild["members"].discard(user_id)
-if not guild["members"]:
-del GUILDS[key]
-await update.message.reply_text(f"You left guild '{guild['name']}'.")
-# ---------------- MESSAGE & STICKER HANDLERS ---------------- #
-async def process_user_input(update: Update, user_text: str) -> None:
-"""Process text or sticker-derived input with roleplay prompt building."""
-message = update.message
-user = update.effective_user
-if not message or not user:
-return
-session = get_session(user.id)
-history = session["history"]
-cfg = get_role_config(session["character"])
-if roleplay and hasattr(roleplay, "build_roleplay_prompt"):
-prompt, system_inst = roleplay.build_roleplay_prompt(
-user_text=user_text,
-history=history,
-tone=session["tone"],
-preferred_lang=session["lang"],
-character_key=session["character"],
-custom_name=session["custom_name"] or None,
-)
-raw_reply = f"[{cfg['label']}] Got your message: {user_text}"
-reply = roleplay.clean_roleplay_reply(
-raw_reply,
-custom_name=session["custom_name"] or None,
-)
-logger.debug("System instruction built (%d chars), prompt (%d chars)", len(system_inst),
-len(prompt))
-else:
-display_name = session["custom_name"] or cfg["label"]
-reply = f"[{display_name}] ({session['tone']}): {user_text}" history.append(f"User: {user_text}")
-history.append(f"Assistant: {reply}")
-if len(history) > 20:
-session["history"] = history[-20:]
-await message.reply_text(reply)
-async def handle_sticker(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle incoming Telegram stickers."""
-message = update.message
-if not message:
-return
-if message.sticker:
-user_text = message.sticker.emoji or "stickers"
-logger.info("Received sticker: %s (file_id=%s)", user_text, message.sticker.file_id)
-await process_user_input(update, user_text)
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-"""Handle standard text messages and stickers routed here."""
-message = update.message
-if not message:
-return
-if await handle_link_violation(update, context):
-return
-if message.sticker:
-user_text = message.sticker.emoji or "stickers"
-elif message.text:
-user_text = message.text.strip()
-else:
-return
-logger.info(
-"Received message from %s: %s",
-update.effective_user.id if update.effective_user else "unknown",
-user_text,
-)
-await process_user_input(update, user_text) def main() -> None:
-"""Start the Telegram bot."""
-token = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-application = ApplicationBuilder().token(token).build()
-# Core commands
-application.add_handler(CommandHandler("start", start))
-application.add_handler(CommandHandler("help", help_command))
-# Roleplay commands
-application.add_handler(CommandHandler("roleplay", roleplay_menu))
-application.add_handler(CommandHandler("role", set_role))
-application.add_handler(CommandHandler("tone", set_tone))
-application.add_handler(CommandHandler("name", set_name))
-application.add_handler(CommandHandler("lang", set_lang))
-application.add_handler(CommandHandler("reset", reset_session))
-application.add_handler(CallbackQueryHandler(role_callback, pattern=r"^(cat:|cat_menu$|
-role:)"))
-# Prompt generation commands & image handlers
-application.add_handler(CommandHandler("prompt", prompt_command))
-application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE,
-handle_image))
-# Guild commands
-application.add_handler(CommandHandler("guild", guild_menu))
-application.add_handler(CommandHandler("guild_create", guild_create))
-application.add_handler(CommandHandler("guild_join", guild_join))
-application.add_handler(CommandHandler("guild_info", guild_info))
-application.add_handler(CommandHandler("guild_leave", guild_leave))
-# Message & sticker handlers
-application.add_handler(MessageHandler(filters.Sticker.ALL, handle_sticker))
-application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,
-handle_message))
-logger.info("Bot started with Roleplay categories, Link Moderation, Prompt Generation, Guild
-commands, and Sticker handling.")
-application.run_polling()
-if __name__ == "__main__":
-main()
-)
+    main()
