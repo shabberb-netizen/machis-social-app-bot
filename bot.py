@@ -524,8 +524,7 @@ application.add_handler(CommandHandler("guild_leave", guild_leave))
 application.add_handler(MessageHandler(filters.Sticker.ALL, handle_sticker))
 application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,
 handle_message))
-logger.info("Bot started with Roleplay categories, Link Moderation, Prompt Generation, Guild
-commands, and Sticker handling.")
+logger.info("Bot started with Roleplay categories, Link Moderation, Prompt Generation, Guild commands, and Sticker handling.")
 application.run_polling()
 if __name__ == "__main__":
 main()
