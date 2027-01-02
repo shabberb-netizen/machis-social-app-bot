@@ -14,8 +14,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text("Hello!")
 user = update.effective_user
 await update.message.reply_html(
-f"Hi {user.mention_html()}! Send me a message or a sticker and
-I will handle it properly.",
+f"Hi {user.mention_html()}! Send me a message or a sticker and I will handle it properly.",
 )
 async def handle_sticker(update: Update, context:
 ContextTypes.DEFAULT_TYPE) -> None:
